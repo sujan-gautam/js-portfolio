@@ -1,8 +1,8 @@
-import { useId, useRef, useState, type FormEvent, type ReactElement } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactElement } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { isAxiosError } from "axios";
 import { X } from "lucide-react";
-import { feedAPI, type FeedComment, type FeedPost } from "@/lib/adminData";
+import { feedAPI, settingsDB, type AdminSettings, type FeedComment, type FeedPost } from "@/lib/adminData";
 import { getVoterId, timeAgo } from "@/lib/feedUtils";
 import { useAuth } from "@/context/AuthContext";
 
@@ -21,6 +21,13 @@ function CommentThread({ post, onCommentsChange, inDialog = false }: Omit<Commen
   const isAdmin = user?.role === "admin";
   const [replyTo, setReplyTo] = useState<FeedComment | null>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
+  const [settings, setSettings] = useState<AdminSettings | null>(null);
+  useEffect(() => {
+    let active = true;
+    settingsDB.get().then((value) => { if (active) setSettings(value); }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+  const profileName = settings?.feedProfileName || "Sujan Gautam";
   const comments = post.comments ?? [];
   const hasCommented = !isAdmin && comments.some((comment) => comment.votersId === voterId);
   const roots = comments.filter((comment) => !comment.parentId || !comments.some((parent) => parent.id === comment.parentId));
@@ -55,7 +62,7 @@ function CommentThread({ post, onCommentsChange, inDialog = false }: Omit<Commen
       ) : (
         <form onSubmit={submit}>
           <label className="block">
-            <span className="mb-2 block text-sm font-medium text-foreground">{replyTo ? `Reply to ${replyTo.isAdmin ? replyTo.author : "Anonymous"}` : "Add a comment"}</span>
+            <span className="mb-2 block text-sm font-medium text-foreground">{replyTo ? `Reply to ${replyTo.isAdmin ? profileName : "Anonymous"}` : "Add a comment"}</span>
             <textarea
               ref={textarea}
               value={text}
@@ -87,20 +94,29 @@ function CommentThread({ post, onCommentsChange, inDialog = false }: Omit<Commen
   const threadView = (
     <div className={inDialog ? "min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4 py-4 sm:px-5" : "mt-5"}>
       {comments.length ? (
-        <ul className="divide-y divide-border">
+        <ul>
           {thread.map((comment, index) => {
             const date = new Date(comment.createdAt);
             return (
-              <li key={comment.id || index} className={`py-3 first:pt-0 last:pb-0 ${comment.parentId ? "ml-5 border-l border-border pl-4" : ""}`}>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-                  <span className="font-medium text-foreground">{comment.isAdmin ? comment.author : "Anonymous"}</span>
-                  {comment.isAdmin && <span className="text-xs text-red-400">Admin</span>}
-                  {Number.isFinite(date.getTime()) && (
-                    <time dateTime={date.toISOString()} className="text-xs text-muted-foreground">{timeAgo(comment.createdAt)}</time>
-                  )}
+              <li key={comment.id || index} className={`flex gap-3 py-4 first:pt-0 last:pb-0 ${comment.parentId ? "ml-5 sm:ml-8" : "border-t border-border first:border-t-0"}`}>
+                {comment.isAdmin && (
+                  <div className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-secondary text-sm font-medium text-foreground">
+                    {settings?.feedProfileImage
+                      ? <img src={settings.feedProfileImage} alt="" className="size-full object-cover" />
+                      : <span>{profileName[0]}</span>}
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
+                    <span className="font-medium text-foreground">{comment.isAdmin ? profileName : "Anonymous"}</span>
+                    {comment.isAdmin && <span className="text-xs text-red-400">Admin</span>}
+                    {Number.isFinite(date.getTime()) && (
+                      <time dateTime={date.toISOString()} className="text-xs text-muted-foreground">{timeAgo(comment.createdAt)}</time>
+                    )}
+                  </div>
+                  <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground/85">{comment.text}</p>
+                  {isAdmin && <button type="button" disabled={submitting} onClick={() => { setReplyTo(comment); setText(""); setError(""); textarea.current?.focus(); }} className="mt-1 min-h-9 text-xs text-muted-foreground hover:text-foreground">Reply</button>}
                 </div>
-                <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground/85">{comment.text}</p>
-                {isAdmin && <button type="button" disabled={submitting} onClick={() => { setReplyTo(comment); setText(""); setError(""); textarea.current?.focus(); }} className="mt-1 min-h-9 text-xs text-muted-foreground hover:text-foreground">Reply</button>}
               </li>
             );
           })}
