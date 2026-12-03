@@ -6,7 +6,7 @@ export interface AdminUser { id: string; name: string; email: string; role: stri
 export interface PortfolioItem { id: string; title: string; description: string; image: string; category: string; demoUrl: string; link: string; status: boolean; featuredOnHome?: boolean; createdAt: string; }
 export interface EducationItem { id: string; degree: string; institution: string; year: string; gpa?: string; description: string; image?: string; status: boolean; }
 export interface PollOption { id: string; label: string; votes: number; voters: string[]; }
-export interface FeedComment { id: string; text: string; author: string; avatar?: string; votersId?: string; ip?: string; createdAt: string; reactions: { heart: number; fire: number; laugh: number }; }
+export interface FeedComment { id: string; text: string; author: string; avatar?: string; votersId?: string; ip?: string; parentId?: string; isAdmin?: boolean; createdAt: string; reactions: { heart: number; fire: number; laugh: number }; }
 export interface FeedPost {
   id: string;
   type: "text" | "image" | "poll" | "video" | "reel" | "article";
@@ -164,6 +164,7 @@ export interface BlogPost {
   id: string;
   title: string;
   slug: string;
+  slugHistory?: string[];
   content: string;
   excerpt?: string;
   pinned?: boolean;
@@ -364,8 +365,8 @@ export const feedAPI = {
   react: async (id: string, type: string): Promise<FeedPost> => {
     const r = await axios.post(`${API_BASE}/feed/posts/${id}/react`, { type }); return r.data;
   },
-  addComment: async (id: string, text: string, author?: string, votersId?: string): Promise<FeedPost> => {
-    const r = await axios.post(`${API_BASE}/feed/posts/${id}/comment`, { text, author, votersId }); return r.data;
+  addComment: async (id: string, text: string, author?: string, votersId?: string, parentId?: string): Promise<FeedPost> => {
+    const r = await axios.post(`${API_BASE}/feed/posts/${id}/comment`, { text, author, votersId, parentId }); return r.data;
   },
   deleteComment: async (postId: string, commentId: string): Promise<FeedPost> => {
     const r = await axios.delete(`${API_BASE}/feed/posts/${postId}/comment/${commentId}`); return r.data;

@@ -1,7 +1,7 @@
 import articleStyles from "./article-v2.module.css";
 import { contentTracking } from "@/lib/contentTracking";
 import { useEffect, useState } from "react";
-import { useParams, Link } from "react-router-dom";
+import { useParams, Link, useNavigate } from "react-router-dom";
 import axios from "axios";
 import { API_BASE } from "@/config";
 import { ArrowLeft, Calendar, Eye, Heart, Share2, Loader2 } from "lucide-react";
@@ -25,6 +25,7 @@ import SEO from "@/components/SEO";
 export const FeedPostPage = () => {
   const { user, loading: authLoading } = useAuth();
   const { id, slug } = useParams<{ id: string; slug: string }>();
+  const navigate = useNavigate();
   const [post, setPost] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
@@ -65,8 +66,12 @@ export const FeedPostPage = () => {
       try {
         if (slug) {
           const articles = await blogPostsDB.getAll();
-          const article = Array.isArray(articles) ? articles.find((item) => item.slug === slug && item.status === "Published") : undefined;
+          const article = Array.isArray(articles) ? articles.find((item) => (item.slug === slug || item.slugHistory?.includes(slug)) && item.status === "Published") : undefined;
           if (article && !controller.signal.aborted) {
+            if (article.slug !== slug) {
+              navigate(`/blog/${encodeURIComponent(article.slug)}`, { replace: true });
+              return;
+            }
             setPost({ ...article, type: "article", articleTitle: article.title, articleCover: article.featuredImage, articleContent: article.content });
             if (!article.locked && (!article.membersOnly || user)) void feedAPI.trackView(article.id).catch(() => {});
           }
@@ -97,7 +102,7 @@ export const FeedPostPage = () => {
 
     loadPost();
     return () => controller.abort();
-  }, [authLoading, id, slug, user?.id]);
+  }, [authLoading, id, slug, user?.id, navigate]);
 
   if (loading) return <div className="min-h-screen flex items-center justify-center bg-black"><div className="w-8 h-8 border-2 border-[#CB2729] border-t-transparent rounded-full animate-spin" /></div>;
   if (!post) return <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-black text-white"><p className="text-white/40">{slug ? "Article not found" : "Post not found"}</p><Link to={slug ? "/blog" : "/feed/"} className="text-[#CB2729] underline">{slug ? "Back to articles" : "Back to feed"}</Link></div>;
@@ -109,8 +114,8 @@ export const FeedPostPage = () => {
   const siteName = settings?.siteName || "Sujan Gautam | Sujan1919";
   const profession = settings?.authorTitle || "Software Developer & UI Architect";
   const authorName = settings?.authorName || "Sujan Gautam";
-  const title = post.seoTitle || (post.articleTitle ? `${post.articleTitle} | ${siteName}` : post.caption ? `${post.caption.slice(0, 60)} | ${siteName}` : `Post by ${siteName} | ${profession}`);
-  const desc = post.seoDescription || (isArticle ? (post.articleContent?.replace(/<[^>]+>/g, '').slice(0, 160) || `Article by ${authorName}`) : `${post.content || post.caption || "Creative post"} - Published by ${authorName}, a professional ${profession}.`.slice(0, 160));
+  const title = post.seo?.title || post.seoTitle || (post.articleTitle ? `${post.articleTitle} | ${siteName}` : post.caption ? `${post.caption.slice(0, 60)} | ${siteName}` : `Post by ${siteName} | ${profession}`);
+  const desc = post.seo?.description || post.seoDescription || (isArticle ? ((post.excerpt || post.articleContent)?.replace(/<[^>]+>/g, '').slice(0, 160) || `Article by ${authorName}`) : `${post.content || post.caption || "Creative post"} - Published by ${authorName}, a professional ${profession}.`.slice(0, 160));
   const image = post.articleCover || images.find((source: string) => !isVideoFile(source));
   const url = slug ? `${SITE}/blog/${encodeURIComponent(slug)}` : `${SITE}/post/${post._id || post.id}`;
 
@@ -183,7 +188,15 @@ export const FeedPostPage = () => {
     }
   };
 
-  const structuredData = videoSchema ? [articleSchema, videoSchema] : articleSchema;
+  const breadcrumbSchema = slug ? {
+    "@context": "https://schema.org", "@type": "BreadcrumbList",
+    itemListElement: [
+      { "@type": "ListItem", position: 1, name: "Home", item: SITE + "/" },
+      { "@type": "ListItem", position: 2, name: "Articles", item: SITE + "/blog" },
+      { "@type": "ListItem", position: 3, name: post.articleTitle, item: url },
+    ],
+  } : null;
+  const structuredData = [articleSchema, videoSchema, breadcrumbSchema].filter(Boolean);
 
   return (
     <>
@@ -199,6 +212,17 @@ export const FeedPostPage = () => {
       />
     <div className="min-h-screen bg-black font-inter text-white selection:bg-primary/30 selection:text-white">
       <div className={`mx-auto px-5 pb-28 pt-8 sm:px-8 sm:pt-12 ${isArticle ? "max-w-2xl" : "max-w-3xl"}`}>
+        {slug && (
+          <nav aria-label="Breadcrumb" className="mb-3 text-sm text-muted-foreground">
+            <ol className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <li><Link to="/" className="hover:text-foreground">Home</Link></li>
+              <li aria-hidden="true">/</li>
+              <li><Link to="/blog" className="hover:text-foreground">Articles</Link></li>
+              <li aria-hidden="true">/</li>
+              <li aria-current="page" className="break-words">{locked ? "Log in to view" : post.articleTitle}</li>
+            </ol>
+          </nav>
+        )}
         <Link to={slug ? "/blog" : "/feed/"} className="group mb-6 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground">
           <ArrowLeft size={16} className="transition-transform group-hover:-translate-x-1" /> {slug ? "Back to articles" : "Back to feed"}
         </Link>

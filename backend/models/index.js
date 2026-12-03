@@ -37,6 +37,9 @@ const CommentSchema = new mongoose.Schema({
   avatar: String,
   ip: String,
   votersId: String,
+  isAdmin: { type: Boolean, default: false },
+  authorId: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+  parentId: mongoose.Schema.Types.ObjectId,
   createdAt: { type: Date, default: Date.now },
   reactions: {
     heart: { type: Number, default: 0 },
@@ -115,6 +118,8 @@ const BlogTagSchema = new mongoose.Schema({
 const BlogPostSchema = new mongoose.Schema({
   title: { type: String, required: true },
   slug: { type: String, required: true, unique: true },
+  slugHistory: [String],
+  slugKeys: [String],
   content: String,
   excerpt: String,
   featuredImage: String,
@@ -160,7 +165,9 @@ const BlogPostSchema = new mongoose.Schema({
   createdAt: { type: Date, default: Date.now },
   updatedAt: { type: Date, default: Date.now },
   membersOnly: { type: Boolean, default: false }
-}, { strict: false });
+}, { strict: false, optimisticConcurrency: true });
+
+BlogPostSchema.index({ slugKeys: 1 }, { unique: true, partialFilterExpression: { "slugKeys.0": { $exists: true } } });
 
 const BlogIdeaSchema = new mongoose.Schema({
   title: String,
