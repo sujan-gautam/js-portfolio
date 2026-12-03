@@ -5,7 +5,7 @@ import { Link, Navigate, useLocation } from "react-router-dom";
 import HeroSection from "@/components/HeroSection";
 import SEO from "@/components/SEO";
 import { Skeleton } from "@/components/ui/skeleton";
-import { portfolioDB, type PortfolioItem } from "@/lib/adminData";
+import { portfolioDB, blogPostsDB, type BlogPost, type PortfolioItem } from "@/lib/adminData";
 import { projectUrl } from "@/lib/projectUrl";
 import axios from "axios";
 import { API_BASE } from "@/config";
@@ -24,6 +24,7 @@ function Home() {
   const [settings, setSettings] = useState<any>(null);
   const [projects, setProjects] = useState<PortfolioItem[] | null>(null);
   const [visitorCount, setVisitorCount] = useState<number | null>(null);
+  const [articles, setArticles] = useState<BlogPost[]>([]);
 
   useEffect(() => {
     let active = true;
@@ -34,6 +35,12 @@ function Home() {
       if (!active) return;
       setProjects(Array.isArray(items) ? items.filter((project) => project.status !== false && project.title?.trim()) : []);
     });
+    blogPostsDB.getAll().then((items) => {
+      if (!active || !Array.isArray(items)) return;
+      setArticles(items.filter((article) => article.status === "Published" && !article.membersOnly && !article.locked && article.slug)
+        .sort((a, b) => Date.parse(b.publishedAt || b.createdAt) - Date.parse(a.publishedAt || a.createdAt))
+        .slice(0, 3));
+    }).catch(() => {});
     axios.get<{ visitorCount: number }>(`${API_BASE}/analytics/visitor-count`).then(({ data }) => {
       if (active && Number.isSafeInteger(data?.visitorCount) && data.visitorCount >= 0) {
         setVisitorCount(data.visitorCount);
@@ -107,6 +114,29 @@ function Home() {
             </div>
           )}
         </section>
+        {articles.length > 0 && (
+          <section aria-labelledby="home-articles" className="mt-7 sm:mt-9">
+            <div className="flex items-center justify-between gap-4">
+              <h2 id="home-articles" className="font-poppins text-xl font-semibold tracking-tight sm:text-2xl">Articles</h2>
+              <Link to="/blog" className={`${workLink} inline-flex min-h-11 items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground`}>
+                All articles <ArrowRight size={15} aria-hidden="true" />
+              </Link>
+            </div>
+            <ul className="divide-y divide-border border-y border-border">
+              {articles.map((article) => (
+                <li key={article.id}>
+                  <Link to={`/blog/${encodeURIComponent(article.slug)}`} className={`${workLink} group flex items-center justify-between gap-4 py-4`}>
+                    <div className="min-w-0">
+                      <h3 className="font-medium group-hover:underline group-hover:underline-offset-4">{article.title}</h3>
+                      {article.excerpt && <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{article.excerpt}</p>}
+                    </div>
+                    <ArrowRight size={16} aria-hidden="true" className="shrink-0 text-muted-foreground" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {visitorCount !== null && (
           <footer className="mt-5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground sm:mt-6">
             <UsersRound size={15} aria-hidden="true" />
