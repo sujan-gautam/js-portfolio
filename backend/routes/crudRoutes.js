@@ -5,6 +5,7 @@ import { parser } from "../config/cloudinary.js";
 import { v2 as cloudinary } from "cloudinary";
 import jwt from "jsonwebtoken";
 import { visiblePost } from "../utils/postVisibility.js";
+import { saveBlogPost } from "../utils/blogPublishing.js";
 
 const router = express.Router();
 
@@ -57,8 +58,11 @@ async function postAccess(req, res, next) {
     try {
       const claims = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ["HS256"] });
       if (claims.id && ["member", "admin"].includes(claims.role)) {
-        const user = await Models.User.findById(claims.id).select("role status");
-        if (user?.role === claims.role && user.status !== "inactive") req.postRole = user.role;
+        const user = await Models.User.findById(claims.id).select("role status name avatar");
+        if (user?.role === claims.role && user.status !== "inactive") {
+          req.postRole = user.role;
+          req.postUser = user;
+        }
       }
     } catch {
       // Invalid or expired tokens get the same response as signed-out visitors.
@@ -211,8 +215,11 @@ router.post("/feed/posts/:id/comment", postAccess, checkBan, async (req, res) =>
   try {
     const ip = req.ip || req.connection.remoteAddress || "unknown";
     const { id } = req.params;
-    const { text, author, avatar, votersId } = req.body;
-    if (!text) return res.status(400).json({ error: "Comment text required" });
+    const { votersId, parentId } = req.body;
+    if (parentId && (typeof parentId !== "string" || !/^[a-f0-9]{24}$/i.test(parentId))) return res.status(400).json({ error: "Invalid comment" });
+    const text = typeof req.body.text === "string" ? req.body.text.trim() : "";
+    if (!text || text.length > 5000) return res.status(400).json({ error: "Enter a comment of up to 5000 characters" });
+    if (parentId && req.postRole !== "admin") return res.status(403).json({ error: "Admin access required to reply" });
 
     // Try Feed collection
     let postObj = await Models.Feed.findById(id);
@@ -226,10 +233,20 @@ router.post("/feed/posts/:id/comment", postAccess, checkBan, async (req, res) =>
 
     if (!postObj) return res.status(404).json({ error: "Post not found" });
     if (!mayReadPost(postObj, req)) return res.status(403).json({ error: "Log in to comment" });
-    
-    const updated = await Model.findByIdAndUpdate(
-      id,
-      { $push: { comments: { text, author: author || "Visitor", avatar, ip, votersId: votersId || "unknown", createdAt: new Date() } } },
+    const parent = parentId ? postObj.comments.id(parentId) : null;
+    if (parentId && !parent) return res.status(404).json({ error: "Comment not found" });
+    const threadId = parent?.parentId || parent?._id;
+    const isAdmin = req.postRole === "admin";
+    const filter = postUpdateFilter(id, req, Model);
+    if (threadId) filter["comments._id"] = threadId;
+    const updated = await Model.findOneAndUpdate(
+      filter,
+      { $push: { comments: {
+        text, author: isAdmin ? req.postUser.name || "Admin" : "Anonymous",
+        avatar: isAdmin ? req.postUser.avatar : undefined,
+        isAdmin, authorId: isAdmin ? req.postUser._id : undefined,
+        parentId: threadId, ip, votersId: isAdmin ? String(req.postUser._id) : typeof votersId === "string" ? votersId : "unknown", createdAt: new Date(),
+      } }, $inc: { __v: 1 } },
       { new: true }
     );
     if (!updated) return res.status(403).json({ error: "Log in to comment" });
@@ -448,11 +465,15 @@ router.post("/collection/:name", async (req, res) => {
     // and map it to id. So delete frontend's id if exists to avoid conflicts.
     const body = { ...req.body };
     delete body.id;
+    if (Model === Models.Feed || Model === Models.Story) body.updatedAt = new Date();
 
-    const data = await Model.create(body);
+    const data = Model === Models.BlogPost
+      ? await saveBlogPost(new Model(), body)
+      : await Model.create(body);
     res.status(201).json(data);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    const conflict = Model === Models.BlogPost && error.code === 11000;
+    res.status(conflict ? 409 : 500).json({ error: conflict ? "This article URL is already in use" : error.message });
   }
 });
 
@@ -462,11 +483,20 @@ router.put("/collection/:name/:id", async (req, res) => {
   try {
     const body = { ...req.body };
     delete body.id; // avoid overwriting _id
+    if (Model === Models.Feed || Model === Models.Story) body.updatedAt = new Date();
 
-    const data = await Model.findByIdAndUpdate(req.params.id, body, { new: true });
+    let data;
+    if (Model === Models.BlogPost) {
+      const post = await Model.findById(req.params.id);
+      if (!post) return res.status(404).json({ error: "Article not found" });
+      data = await saveBlogPost(post, body);
+    } else {
+      data = await Model.findByIdAndUpdate(req.params.id, body, { new: true });
+    }
     res.json(data);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    const conflict = Model === Models.BlogPost && (error.code === 11000 || error.name === "VersionError");
+    res.status(conflict ? 409 : 500).json({ error: conflict ? "The article changed while saving. Reload it and try again." : error.message });
   }
 });
 

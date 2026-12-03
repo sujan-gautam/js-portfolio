@@ -13,6 +13,7 @@ import { SITE, INDEX_ROBOTS, PRIVATE_ROBOTS, PUBLIC_QUERIES, assetUrl, canonical
 
 import authRoutes from "./routes/authRoutes.js";
 import passport from "passport";
+import { repairLegacyBlogSlugs } from "./utils/blogPublishing.js";
 
 import session from "express-session";
 
@@ -30,6 +31,11 @@ if (!MONGO_URI) {
     try {
         await mongoose.connect(MONGO_URI, { serverSelectionTimeoutMS: 5000 });
         console.log("DATABASE_STATUS: Connected Successfully");
+        try {
+            if (process.env.VERCEL_ENV === "production") await repairLegacyBlogSlugs(Models.BlogPost);
+        } catch (error) {
+            console.error("Legacy article URL repair failed:", error.message);
+        }
     } catch (err) {
         console.error("DATABASE_STATUS: Connection Failed ->", err.message);
     }
@@ -131,7 +137,7 @@ app.use("/api/auth", authRoutes);
 import * as Models from "./models/index.js";
 
 const CONTENT_MODELS = { post: Models.Feed, article: Models.BlogPost, story: Models.Story };
-const CONTENT_FIELDS = "slug title excerpt seo seoTitle seoDescription articleTitle articleCover articleContent caption description content pollQuestion image images featuredImage videoUrl videoThumbnail thumbnail mediaUrl type createdAt updatedAt publishedAt membersOnly isMembersOnly";
+const CONTENT_FIELDS = "slug slugHistory title excerpt seo seoTitle seoDescription articleTitle articleCover articleContent caption description content pollQuestion image images featuredImage videoUrl videoThumbnail thumbnail mediaUrl type createdAt updatedAt publishedAt membersOnly isMembersOnly";
 
 function listPublicContent(kind, limit) {
   const query = CONTENT_MODELS[kind].find(PUBLIC_QUERIES[kind]).select(CONTENT_FIELDS).sort({ createdAt: -1 });
@@ -146,7 +152,7 @@ app.get(["/sitemap.xml", "/api/sitemap.xml"], async (_req, res) => {
   try {
     const entries = (await Promise.all(Object.keys(CONTENT_MODELS).map(async (kind) =>
       (await listPublicContent(kind)).map((item) => describeContent(kind, item))))).flat();
-    res.set("Cache-Control", "public, max-age=300, s-maxage=300");
+    res.set("Cache-Control", "no-store");
     res.type("application/xml").send(sitemapXml([...STATIC_PAGES.map((path) => ({ path })), ...entries, ...entries.flatMap(watchEntries)]));
   } catch (error) {
     console.error("Sitemap could not load:", error.message);
@@ -173,7 +179,7 @@ async function findContent({ kind, value, watch }) {
   if (kind === "article") {
     let slug;
     try { slug = decodeURIComponent(value); } catch { return {}; }
-    return { kind, item: await Models.BlogPost.findOne({ slug, status: "Published" }).select(CONTENT_FIELDS).lean() };
+    return { kind, item: await Models.BlogPost.findOne({ $or: [{ slug }, { slugHistory: slug }], status: "Published" }).select(CONTENT_FIELDS).lean() };
   }
   if (!/^[a-f0-9]{24}$/i.test(value)) return {};
   if (kind === "story") return { kind, item: await Models.Story.findOne({ _id: value, active: true }).select(CONTENT_FIELDS).lean() };
@@ -870,7 +876,7 @@ app.get("*", async (req, res, next) => {
         body = renderListing("Log in to view", [{ title: "Open story viewer", path: `/story/${requested.value}` }].filter(() => standalone));
       } else {
         canonicalUrl = SITE + entry.path;
-        if (!requested.watch && requested.kind === "post" && pathClean !== entry.path) return res.redirect(301, entry.path);
+        if (!requested.watch && ["post", "article"].includes(requested.kind) && pathClean !== entry.path) return res.redirect(301, entry.path);
         title = `${(!requested.watch && plainText(item.seo?.title || item.seoTitle)) || entry.title} — Sujan Gautam`;
         desc = entry.description;
         const video = entry.videos[0];

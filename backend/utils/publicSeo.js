@@ -126,6 +126,14 @@ export function contentSchema(entry) {
     image: entry.images.length ? entry.images : undefined,
     mainEntity: entry.kind === "watch" ? { "@id": url + "#video" } : undefined,
   }];
+  if (entry.kind === "article") graph.push({
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      { "@type": "ListItem", position: 1, name: "Home", item: SITE + "/" },
+      { "@type": "ListItem", position: 2, name: "Articles", item: SITE + "/blog" },
+      { "@type": "ListItem", position: 3, name: entry.title, item: url },
+    ],
+  });
   if (entry.video?.thumbnailUrl && entry.published) {
     graph.push({
       "@type": "VideoObject", "@id": url + "#video", name: entry.title,
@@ -147,7 +155,8 @@ export function renderContent(entry, storyViewerPath) {
   const paragraphs = [caption && caption !== title ? caption : "", text === title || text === caption ? "" : text]
     .filter(Boolean).flatMap((part) => part.split(/\n+/)).map((part) => `<p>${e(part)}</p>`).join("");
   const videoLinks = parent ? "" : watchEntries(entry).map((watch, index) => `<li><a class="underline" href="${e(watch.path)}">Watch video ${index + 1}</a></li>`).join("");
-  return `<main class="mx-auto max-w-2xl space-y-5 px-5 pb-28 pt-9 text-foreground"><a class="underline" href="${e(parent || "/feed/")}">${parent ? "View original post" : "Back to feed"}</a><article class="space-y-4"><h1 class="font-poppins text-3xl font-semibold">${e(title)}</h1>${embed}${published ? `<time datetime="${e(published)}">${e(published.slice(0, 10))}</time>` : ""}${photos}${paragraphs}${parent ? `<p>${e(entry.description)}</p>` : ""}</article>${videoLinks ? `<ul>${videoLinks}</ul>` : ""}${storyViewerPath ? `<a href="${e(storyViewerPath)}">Open story viewer</a>` : ""}</main>`;
+  const breadcrumb = entry.kind === "article" ? `<nav aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/blog">Articles</a></li><li aria-current="page">${e(title)}</li></ol></nav>` : "";
+  return `<main class="mx-auto max-w-2xl space-y-5 px-5 pb-28 pt-9 text-foreground">${breadcrumb}<a class="underline" href="${e(parent || "/feed/")}">${parent ? "View original post" : "Back to feed"}</a><article class="space-y-4"><h1 class="font-poppins text-3xl font-semibold">${e(title)}</h1>${embed}${published ? `<time datetime="${e(published)}">${e(published.slice(0, 10))}</time>` : ""}${photos}${paragraphs}${parent ? `<p>${e(entry.description)}</p>` : ""}</article>${videoLinks ? `<ul>${videoLinks}</ul>` : ""}${storyViewerPath ? `<a href="${e(storyViewerPath)}">Open story viewer</a>` : ""}</main>`;
 }
 
 export function renderListing(title, entries, introduction = "") {

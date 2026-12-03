@@ -101,8 +101,8 @@ const AdminBlogForm = () => {
         setLoading(true);
         // Create a minimal draft record
         const draftPayload: Partial<BlogPost> = {
-          title: "(Draft) New Narrative",
-          slug: `draft-${Date.now()}`,
+          title: "Untitled article",
+          slug: "untitled-article",
           status: "Draft",
           content: "",
           createdAt: new Date().toISOString(),
@@ -129,11 +129,11 @@ const AdminBlogForm = () => {
   }, [isEdit, id, navigate]);
 
   const updateSlug = (title: string) => {
-    if (isEdit) return; // Don't auto-update slug on edit
     const slug = title
+      .normalize("NFKC")
       .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/(^-|-$)/g, '');
+      .replace(/[^\p{L}\p{N}]+/gu, '-')
+      .replace(/(^-|-$)/g, '').slice(0, 160).replace(/-$/, '');
     setFormData(prev => ({ ...prev, slug }));
   };
 

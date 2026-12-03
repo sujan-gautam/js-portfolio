@@ -1,9 +1,10 @@
-import { useId, useState, type FormEvent, type ReactElement } from "react";
+import { useId, useRef, useState, type FormEvent, type ReactElement } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { isAxiosError } from "axios";
 import { X } from "lucide-react";
 import { feedAPI, type FeedComment, type FeedPost } from "@/lib/adminData";
 import { getVoterId, timeAgo } from "@/lib/feedUtils";
+import { useAuth } from "@/context/AuthContext";
 
 type CommentSectionProps = {
   post: FeedPost;
@@ -16,8 +17,14 @@ function CommentThread({ post, onCommentsChange, inDialog = false }: Omit<Commen
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [voterId] = useState(getVoterId);
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
+  const [replyTo, setReplyTo] = useState<FeedComment | null>(null);
+  const textarea = useRef<HTMLTextAreaElement>(null);
   const comments = post.comments ?? [];
-  const hasCommented = comments.some((comment) => comment.votersId === voterId);
+  const hasCommented = !isAdmin && comments.some((comment) => comment.votersId === voterId);
+  const roots = comments.filter((comment) => !comment.parentId || !comments.some((parent) => parent.id === comment.parentId));
+  const thread = roots.flatMap((comment) => [comment, ...comments.filter((reply) => reply.parentId === comment.id)]);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -27,9 +34,10 @@ function CommentThread({ post, onCommentsChange, inDialog = false }: Omit<Commen
     setSubmitting(true);
     setError("");
     try {
-      const updated = await feedAPI.addComment(post.id, comment, "Anonymous", voterId);
+      const updated = await feedAPI.addComment(post.id, comment, undefined, voterId, isAdmin ? replyTo?.id : undefined);
       onCommentsChange(updated.comments ?? []);
       setText("");
+      setReplyTo(null);
       const title = post.articleTitle || post.content?.substring(0, 30) || "Post";
       (window as any).reportActivity?.("comment_story", `Commented on post: ${title}`, "Submitted a comment");
     } catch (error) {
@@ -47,8 +55,9 @@ function CommentThread({ post, onCommentsChange, inDialog = false }: Omit<Commen
       ) : (
         <form onSubmit={submit}>
           <label className="block">
-            <span className="mb-2 block text-sm font-medium text-foreground">Add a comment</span>
+            <span className="mb-2 block text-sm font-medium text-foreground">{replyTo ? `Reply to ${replyTo.isAdmin ? replyTo.author : "Anonymous"}` : "Add a comment"}</span>
             <textarea
+              ref={textarea}
               value={text}
               onChange={(event) => {
                 setText(event.target.value);
@@ -60,13 +69,14 @@ function CommentThread({ post, onCommentsChange, inDialog = false }: Omit<Commen
             />
           </label>
           <div className="mt-3 flex flex-wrap items-center justify-end gap-3">
+            {replyTo && <button type="button" disabled={submitting} onClick={() => { setReplyTo(null); setText(""); }} className="min-h-11 text-sm text-muted-foreground hover:text-foreground">Cancel reply</button>}
             {error && <p role="alert" className="min-w-0 flex-1 break-words text-sm text-red-400">{error}</p>}
             <button
               type="submit"
               disabled={!text.trim() || submitting}
               className="inline-flex min-h-11 shrink-0 items-center rounded-md bg-foreground px-4 text-sm font-semibold text-background hover:bg-foreground/90 disabled:opacity-40"
             >
-              {submitting ? "Posting…" : "Post comment"}
+              {submitting ? "Posting…" : replyTo ? "Post reply" : "Post comment"}
             </button>
           </div>
         </form>
@@ -74,21 +84,23 @@ function CommentThread({ post, onCommentsChange, inDialog = false }: Omit<Commen
     </div>
   );
 
-  const thread = (
+  const threadView = (
     <div className={inDialog ? "min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4 py-4 sm:px-5" : "mt-5"}>
       {comments.length ? (
         <ul className="divide-y divide-border">
-          {comments.map((comment, index) => {
+          {thread.map((comment, index) => {
             const date = new Date(comment.createdAt);
             return (
-              <li key={comment.id || index} className="py-3 first:pt-0 last:pb-0">
+              <li key={comment.id || index} className={`py-3 first:pt-0 last:pb-0 ${comment.parentId ? "ml-5 border-l border-border pl-4" : ""}`}>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-                  <span className="font-medium text-foreground">Anonymous</span>
+                  <span className="font-medium text-foreground">{comment.isAdmin ? comment.author : "Anonymous"}</span>
+                  {comment.isAdmin && <span className="text-xs text-red-400">Admin</span>}
                   {Number.isFinite(date.getTime()) && (
                     <time dateTime={date.toISOString()} className="text-xs text-muted-foreground">{timeAgo(comment.createdAt)}</time>
                   )}
                 </div>
                 <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground/85">{comment.text}</p>
+                {isAdmin && <button type="button" disabled={submitting} onClick={() => { setReplyTo(comment); setText(""); setError(""); textarea.current?.focus(); }} className="mt-1 min-h-9 text-xs text-muted-foreground hover:text-foreground">Reply</button>}
               </li>
             );
           })}
@@ -99,7 +111,7 @@ function CommentThread({ post, onCommentsChange, inDialog = false }: Omit<Commen
     </div>
   );
 
-  return inDialog ? <>{thread}{composer}</> : <>{composer}{thread}</>;
+  return inDialog ? <>{threadView}{composer}</> : <>{composer}{threadView}</>;
 }
 
 export function CommentSection({ trigger, ...props }: CommentSectionProps) {
