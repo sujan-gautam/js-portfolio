@@ -199,6 +199,7 @@ async function renderPublicListing(path) {
       path: assetUrl(project.link), images: [assetUrl(project.image)].filter(Boolean),
     }));
     if (path === "" && profile?.title) entries.unshift({ title: plainText(profile.title), description: plainText(profile.description || profile.bio) });
+    if (path === "") entries.push(...(await listPublicContent("article", 3)).map((item) => describeContent("article", item)));
     if (path === "/contact" && profile?.email) entries.push({ title: "Email", description: plainText(profile.email) });
     return renderListing(path === "" ? profile?.name || "Sujan Gautam" : path === "/about" ? "About" : path === "/portfolio" ? "Portfolio" : "Contact",
       entries, path === "/about" ? plainText(profile?.bio || profile?.description) : path === "/contact" ? plainText(profile?.address) : "");
@@ -1162,8 +1163,8 @@ app.get("*", async (req, res, next) => {
         ]
       };
     } else if (pathClean === "/blog") {
-      title = "Blog — Sujan Gautam | Technical Articles & Coding Guides";
-      desc = "Read the latest articles, coding tutorials, and web development insights by Sujan Gautam. Topics include React, Node.js, and scaling software architectures.";
+      title = "Blog | Sujan Gautam · Sujan1919";
+      desc = "Published articles by Sujan Gautam, also known as Sujan1919.";
       keywords = "Sujan Gautam blog, coding guides, web development tutorials, react nodejs developer blog";
       ogImage = "https://res.cloudinary.com/dspj4fc14/image/upload/v1782236706/exact-echo/og/og_feed.jpg";
 
@@ -1172,9 +1173,9 @@ app.get("*", async (req, res, next) => {
         "@graph": [
           {
             "@type": "Blog",
-            "name": "Sujan Gautam's Technical Blog",
-            "url": "https://www.sujan1919.com.np/blog/",
-            "description": "Read technical articles, tutorials and software engineering insights by Sujan Gautam.",
+            "name": "Sujan Gautam · Sujan1919 Blog",
+            "url": "https://www.sujan1919.com.np/blog",
+            "description": desc,
             "author": { "@id": "https://www.sujan1919.com.np/#person" }
           },
           buildBreadcrumb([{ name: "Blog", url: "https://www.sujan1919.com.np/blog/" }])

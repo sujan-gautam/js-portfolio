@@ -28,7 +28,7 @@ export default function Blog() {
 
   return (
     <main className="mx-auto min-h-screen max-w-[56rem] px-5 pb-28 pt-9 font-inter text-foreground sm:px-8 sm:pt-14">
-      <SEO title="Articles | Sujan Gautam" description="Published articles by Sujan Gautam." url="https://sujan1919.com.np/blog" />
+      <SEO title="Blog | Sujan Gautam · Sujan1919" description="Published articles by Sujan Gautam, also known as Sujan1919." url="https://www.sujan1919.com.np/blog" />
       <header className="border-b border-border pb-5">
         <h1 className="font-poppins text-[clamp(1.75rem,5vw,2.75rem)] font-semibold tracking-tight">Articles</h1>
       </header>
