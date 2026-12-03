@@ -5,7 +5,7 @@ import { feedAPI, type FeedPost } from "@/lib/adminData";
 import { useAuth } from "@/context/AuthContext";
 
 vi.mock("@/context/AuthContext", () => ({ useAuth: vi.fn() }));
-vi.mock("@/lib/adminData", () => ({ feedAPI: { addComment: vi.fn() } }));
+vi.mock("@/lib/adminData", () => ({ feedAPI: { addComment: vi.fn() }, settingsDB: { get: async () => null } }));
 vi.mock("@/lib/feedUtils", () => ({ getVoterId: () => "visitor-1", timeAgo: () => "Just now" }));
 
 const comments = [
