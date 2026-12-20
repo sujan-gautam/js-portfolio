@@ -501,7 +501,7 @@ const PostCard = ({
                     {item.type === "image" ? (
                       <img 
                         src={item.url} 
-                        alt={post.imageCaptions?.[i] || post.caption || "Post image"}
+                        alt={post.imageCaptions?.[i] || post.content || post.caption || "Post image"}
                         loading={i === activeIndex ? "eager" : "lazy"}
                         decoding="async"
                         className="h-full w-full cursor-zoom-in object-contain"
@@ -695,7 +695,7 @@ const PostCard = ({
       <FeedMediaViewer
         items={mediaItems}
         index={expandedMediaIndex}
-        caption={post.caption || post.articleTitle}
+        caption={post.type === "article" ? post.articleTitle : post.content || post.caption}
         onIndexChange={(index) => {
           videoRef.current?.pause();
           setExpandedMediaIndex(index);

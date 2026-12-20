@@ -147,7 +147,6 @@ const AdminFeedForm = () => {
           type: "text",
           content: "",
           published: false,
-          articleTitle: "(Draft) New Post",
           createdAt: new Date().toISOString()
         };
         const newPost = await feedAPI.createPost(draftPayload);

@@ -72,7 +72,8 @@ export function describeContent(kind, item) {
   const $ = load(typeof body === "string" ? body : "", null, false);
   $("script, style, template").remove();
   const text = plainText(body);
-  const title = plainText(item.articleTitle || item.title || item.pollQuestion || item.caption || item.seoTitle)
+  const articleTitle = kind === "article" || item.type === "article" ? item.articleTitle : undefined;
+  const title = plainText(articleTitle || item.title || item.pollQuestion || item.caption || item.seoTitle)
     .replace(/\s+/g, " ").slice(0, 100)
     || text.replace(/\s+/g, " ").slice(0, 90)
     || (kind === "story" ? "Story by Sujan Gautam" : "Post by Sujan Gautam");
