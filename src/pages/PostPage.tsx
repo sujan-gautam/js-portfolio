@@ -106,11 +106,12 @@ export const FeedPostPage = () => {
   const images = post.images?.length ? post.images : (post.image ? [post.image] : []);
   const isArticle = post.type === "article";
   const locked = post.locked || (post.membersOnly && !user);
+  const displayTitle = isArticle ? post.articleTitle : post.content || post.caption;
 
   const siteName = settings?.siteName || "Sujan Gautam | Sujan1919";
   const profession = settings?.authorTitle || "Software Developer & UI Architect";
   const authorName = settings?.authorName || "Sujan Gautam";
-  const title = post.seo?.title || post.seoTitle || (post.articleTitle ? `${post.articleTitle} | ${siteName}` : post.caption ? `${post.caption.slice(0, 60)} | ${siteName}` : `Post by ${siteName} | ${profession}`);
+  const title = post.seo?.title || post.seoTitle || (displayTitle ? `${displayTitle.slice(0, 90)} | ${siteName}` : `Post by ${siteName} | ${profession}`);
   const desc = post.seo?.description || post.seoDescription || (isArticle ? ((post.excerpt || post.articleContent)?.replace(/<[^>]+>/g, '').slice(0, 160) || `Article by ${authorName}`) : `${post.content || post.caption || "Creative post"} - Published by ${authorName}, a professional ${profession}.`.slice(0, 160));
   const image = post.articleCover || images.find((source: string) => !isVideoFile(source));
   const url = slug ? `${SITE}/blog/${encodeURIComponent(slug)}` : `${SITE}/post/${post._id || post.id}`;
@@ -118,7 +119,7 @@ export const FeedPostPage = () => {
   const articleSchema = {
     "@context": "https://schema.org",
     "@type": "BlogPosting",
-    "headline": post.seoTitle || post.articleTitle || post.caption || post.content || `Post by ${authorName}`,
+    "headline": post.seo?.title || post.seoTitle || displayTitle || `Post by ${authorName}`,
     "description": desc,
     "image": image ? [image] : [`${SITE}/favicon.ico`],
     "datePublished": post.createdAt,
@@ -148,7 +149,7 @@ export const FeedPostPage = () => {
   const videoSchema = post.videoUrl && thumbnail && (post.publishedAt || post.createdAt) ? {
     "@context": "https://schema.org",
     "@type": "VideoObject",
-    "name": post.articleTitle || post.caption || `Video by ${authorName}`,
+    "name": displayTitle || `Video by ${authorName}`,
     "description": desc,
     "thumbnailUrl": thumbnail,
     "uploadDate": post.publishedAt || post.createdAt,
@@ -156,7 +157,7 @@ export const FeedPostPage = () => {
   } : null;
   const videoPlayer = post.videoUrl ? (
     embedUrl ? (
-      <iframe src={embedUrl} title={post.articleTitle || post.caption || "Post video"} className="aspect-video w-full rounded-lg border border-border" allow="fullscreen; picture-in-picture" allowFullScreen />
+      <iframe src={embedUrl} title={displayTitle || "Post video"} className="aspect-video w-full rounded-lg border border-border" allow="fullscreen; picture-in-picture" allowFullScreen />
     ) : (
       <video src={playableSource(post.videoUrl)} poster={thumbnail} controls playsInline preload="metadata" className="w-full rounded-lg border border-border bg-black" />
     )
