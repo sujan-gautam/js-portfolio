@@ -13,11 +13,7 @@ import { blogPostsDB, feedAPI } from "@/lib/adminData";
 import { toast } from "sonner";
 
 const SITE = "https://www.sujan1919.com.np";
-const isVideoFile = (source: string) => /\.(mp4|webm|mov|m4v|ogv|ogg)(?:[?#]|$)/i.test(source);
-const playableSource = (source: string) =>
-  /^https:\/\/res\.cloudinary\.com\/[^/]+\/video\/upload\/.*\.mov(?:[?#]|$)/i.test(source)
-    ? source.replace("/video/upload/", "/video/upload/f_mp4/").replace(/\.mov(?=[?#]|$)/i, ".mp4")
-    : source;
+import { isVideoFile, playableSource } from "@/lib/media";
 
 import SEO from "@/components/SEO";
 

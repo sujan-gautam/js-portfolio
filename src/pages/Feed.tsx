@@ -5,8 +5,8 @@ import { feedAPI, FeedPost, settingsDB, AdminSettings } from "@/lib/adminData";
 import { SmartText } from "@/components/ui/SmartText";
 import { 
   Heart, MessageCircle, Share2, MoreHorizontal,
-  ChevronLeft, ChevronRight, X, Play, Pause, Music, Volume2, VolumeX,
-  MapPin, Pin, PlayCircle,
+  ChevronLeft, ChevronRight, Music, Volume2, VolumeX,
+  MapPin, Pin, PlayCircle, Maximize2,
   Link, Flag, User, EyeOff
 } from "lucide-react";
 import YouTube from "react-youtube";
@@ -19,6 +19,8 @@ import { PollCard } from "@/components/PollCard";
 import SEO from "@/components/SEO";
 import StoriesSection from "@/components/VersionedStories";
 import { RestrictedPostPrompt } from "@/components/RestrictedPostPrompt";
+import { FeedMediaViewer } from "@/components/FeedMediaViewer";
+import { isVideoFile, playableSource, videoPoster, youtubeVideoId } from "@/lib/media";
 
 const postDateFormat = new Intl.DateTimeFormat("en", {
   month: "short",
@@ -26,8 +28,7 @@ const postDateFormat = new Intl.DateTimeFormat("en", {
   year: "numeric",
 });
 
-// Leave room for the author, caption, and actions in a typical post.
-const inlineMediaHeight = "max-h-[clamp(7rem,calc(100cqh_-_28.5rem),55dvh)] sm:max-h-[clamp(8rem,calc(100cqh_-_28rem),55dvh)]";
+const inlineMediaHeight = "aspect-[4/5] max-h-[70svh] sm:aspect-video sm:max-h-[65dvh]";
 const postAction = "inline-flex min-h-11 items-center gap-2 rounded-md px-2 text-sm text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring";
 
 interface MusicData {
@@ -70,37 +71,20 @@ const PostCard = ({
     }
     return false;
   });
-  const [imgExpandedIndex, setImgExpandedIndex] = useState<number | null>(null);
-  const [videoFullscreen, setVideoFullscreen] = useState(false);
-  const [activeVideoUrl, setActiveVideoUrl] = useState(post.videoUrl || "");
-  const [fsPlaying, setFsPlaying] = useState(true);
+  const [expandedMediaIndex, setExpandedMediaIndex] = useState<number | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [isHidden, setIsHidden] = useState(false);
-  const [fsMuted, setFsMuted] = useState(false);
-  const [fsFlash, setFsFlash] = useState<'play' | 'pause' | null>(null);
-  const fsFlashTimeout = useRef<any>(null);
   const hasTrackedView = useRef(false);
   const visibleStartRef = useRef<number | null>(null);
   const postRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const fsVideoRef = useRef<HTMLVideoElement>(null);
   const [activeIndex, setActiveIndex] = useState(0);
-  const [showReelControls, setShowReelControls] = useState(false);
-  const controlsTimeoutRef = useRef<any>(null);
 
   const isMusicActive = playingMusicId === post.id;
 
-  const isVideo = (url: string) => {
-    if (!url) return false;
-    return url.match(/\.(mp4|webm|ogg|mov|m4v)$|^https?:\/\/(www\.)?(youtube\.com|youtu\.be)/i);
-  };
-
   const getYTThumbnail = (url: string) => {
-    const idMatch = url.match(/(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})/i);
-    if (idMatch && idMatch[1]) {
-      return `https://img.youtube.com/vi/${idMatch[1]}/maxresdefault.jpg`;
-    }
-    return null;
+    const id = youtubeVideoId(url);
+    return id ? `https://img.youtube.com/vi/${id}/hqdefault.jpg` : null;
   };
 
   const imagesList = post.images?.length ? post.images : (post.image ? [post.image] : []);
@@ -112,7 +96,7 @@ const PostCard = ({
   }
 
   const mediaItems = allMediaUrls.map(url => ({
-    type: isVideo(url) ? 'video' as const : 'image' as const,
+    type: isVideoFile(url) || youtubeVideoId(url) ? 'video' as const : 'image' as const,
     url
   }));
 
@@ -139,26 +123,6 @@ const PostCard = ({
 
   const isTooLong = isContentLong || hasDomOverflow;
 
-  // Keyboard navigation for image lightbox
-  useEffect(() => {
-    if (imgExpandedIndex === null) return;
-    
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowRight') {
-        e.preventDefault();
-        setImgExpandedIndex(p => (p! + 1) % imagesList.length);
-      } else if (e.key === 'ArrowLeft') {
-        e.preventDefault();
-        setImgExpandedIndex(p => (p! - 1 + imagesList.length) % imagesList.length);
-      } else if (e.key === 'Escape') {
-        setImgExpandedIndex(null);
-      }
-    };
-    
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [imgExpandedIndex, imagesList.length]);
-
   useEffect(() => {
     if (!hasTrackedView.current) {
       const t = setTimeout(() => {
@@ -176,7 +140,7 @@ const PostCard = ({
           if (entry.isIntersecting) {
             visibleStartRef.current = Date.now();
 
-            if (videoRef.current && !isLocked) {
+            if (videoRef.current && !isLocked && expandedMediaIndex === null) {
               videoRef.current.play().catch(() => {});
             }
             if (post.musicVideoId && !isLocked) {
@@ -219,14 +183,18 @@ const PostCard = ({
         }
       }
     };
-  }, [post.type, post.musicVideoId, post.id, playingMusicId, activeIndex, isLocked]);
+  }, [post.type, post.musicVideoId, post.id, playingMusicId, activeIndex, isLocked, expandedMediaIndex]);
 
   // Handle auto-play when carousel index changes
   useEffect(() => {
+    if (expandedMediaIndex !== null) {
+      videoRef.current?.pause();
+      return;
+    }
     if (videoRef.current && !isLocked) {
       videoRef.current.play().catch(() => {});
     }
-  }, [activeIndex, isLocked]);
+  }, [activeIndex, isLocked, expandedMediaIndex]);
 
   const formatCount = (num: number) => {
     if (num >= 1000000) return (num / 1000000).toFixed(1).replace(/\.0$/, '') + 'M';
@@ -238,18 +206,9 @@ const PostCard = ({
     e.stopPropagation();
     if (isLocked) return;
     
-    if (url) setActiveVideoUrl(url);
-    else setActiveVideoUrl(post.videoUrl || "");
-    // Pause the inline video when opening fullscreen
     videoRef.current?.pause();
-    setFsPlaying(true);
-    setFsMuted(globalMute);
-    setVideoFullscreen(true);
-  };
-
-  const handleReelClick = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    openFullscreen(e);
+    const index = mediaItems.findIndex((item) => item.url === (url || post.videoUrl));
+    setExpandedMediaIndex(index < 0 ? activeIndex : index);
   };
 
   const handleMuteToggle = (e: React.MouseEvent) => {
@@ -267,28 +226,6 @@ const PostCard = ({
         }
       } catch (err) {}
     }
-  };
-
-  const toggleFsPlay = () => {
-    if (!fsVideoRef.current) return;
-    if (fsVideoRef.current.paused) { 
-      fsVideoRef.current.play(); 
-      setFsPlaying(true); 
-      setFsFlash('play');
-    }
-    else { 
-      fsVideoRef.current.pause(); 
-      setFsPlaying(false); 
-      setFsFlash('pause');
-    }
-    if (fsFlashTimeout.current) clearTimeout(fsFlashTimeout.current);
-    fsFlashTimeout.current = setTimeout(() => setFsFlash(null), 800);
-  };
-
-  const toggleFsMute = () => {
-    if (!fsVideoRef.current) return;
-    fsVideoRef.current.muted = !fsVideoRef.current.muted;
-    setFsMuted(fsVideoRef.current.muted);
   };
 
   const handleReact = async (type: string) => {
@@ -521,10 +458,10 @@ const PostCard = ({
 
         {/* Video / Reel - Only show if not in carousel or if standalone */}
         {mediaItems.length === 1 && mediaItems[0].type === "video" && (
-          <div className="relative mb-4 overflow-hidden rounded-lg border border-border bg-black">
-            {post.videoUrl?.includes('youtube.com') || post.videoUrl?.includes('youtu.be') ? (
+          <div className="relative -mx-3 mb-4 overflow-hidden border-y border-border bg-black sm:mx-0 sm:rounded-lg sm:border">
+            {youtubeVideoId(mediaItems[0].url) ? (
               <div className="w-full relative cursor-pointer" onClick={openFullscreen}>
-                 <img src={getYTThumbnail(post.videoUrl) || ""} className={`w-full object-contain ${inlineMediaHeight}`} />
+                 <img src={getYTThumbnail(mediaItems[0].url) || ""} className={`w-full object-contain ${inlineMediaHeight}`} />
                  <div className="absolute inset-0 bg-black/20 flex items-center justify-center">
                     <div className="w-14 h-14 rounded-full bg-black/40 backdrop-blur-md border border-white/10 flex items-center justify-center">
                        <PlayCircle size={24} className="text-white" />
@@ -534,7 +471,9 @@ const PostCard = ({
             ) : (
               <video 
                 ref={videoRef} 
-                src={post.videoUrl} 
+                src={playableSource(mediaItems[0].url)}
+                poster={videoPoster(mediaItems[0].url)}
+                preload="metadata"
                 loop 
                 playsInline 
                 muted 
@@ -543,98 +482,18 @@ const PostCard = ({
                 className={`w-full bg-black object-contain ${inlineMediaHeight}`}
               />
             )}
+            <button type="button" aria-label="Expand media" onClick={(event) => openFullscreen(event, mediaItems[activeIndex]?.url)} className="absolute right-2 top-2 z-10 grid size-11 place-items-center rounded-full bg-black/40 text-white hover:bg-black/60">
+              <Maximize2 size={18} />
+            </button>
           </div>
         )}
 
-        {/* Fullscreen Video Player */}
-        {videoFullscreen && activeVideoUrl && createPortal(
-          <div
-            className="fixed inset-0 z-[9999] bg-black flex flex-col items-center justify-center"
-            onClick={e => { if (e.target === e.currentTarget) setVideoFullscreen(false); }}
-          >
-            {/* Video */}
-            {activeVideoUrl.includes('youtube.com') || activeVideoUrl.includes('youtu.be') ? (
-              <div className="w-full aspect-video">
-                <YouTube 
-                  videoId={activeVideoUrl.match(/(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})/i)?.[1] || ""} 
-                  opts={{ width: "100%", height: "100%", playerVars: { autoplay: 1 } }} 
-                  className="w-full h-full"
-                />
-              </div>
-            ) : (
-              <>
-                <video
-                  ref={fsVideoRef}
-                  src={activeVideoUrl}
-                  loop
-                  playsInline
-                  muted={fsMuted}
-                  autoPlay
-                  className="w-full h-full object-contain"
-                  onClick={toggleFsPlay}
-                />
-
-                {/* Play/pause flash indicator centered */}
-                {fsFlash && (
-                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-50">
-                    <div className="w-20 h-20 rounded-full bg-black/60 backdrop-blur-md border border-white/20 flex items-center justify-center animate-in zoom-in-50 fade-in duration-200">
-                      {fsFlash === 'play' ? <Play size={32} className="translate-x-0.5 text-white" /> : <Pause size={32} className="text-white" />}
-                    </div>
-                  </div>
-                )}
-              </>
-            )}
-
-            {/* Top bar: close */}
-            <div className="absolute top-0 left-0 right-0 flex justify-end px-5 pt-12 pb-4 bg-gradient-to-b from-black/70 to-transparent pointer-events-none">
-              <button
-                onClick={() => setVideoFullscreen(false)}
-                className="w-9 h-9 rounded-full bg-white/10 backdrop-blur-sm border border-white/20 flex items-center justify-center text-white hover:bg-white/20 transition-all pointer-events-auto"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            {/* Bottom controls */}
-            {!(activeVideoUrl.includes('youtube.com') || activeVideoUrl.includes('youtu.be')) && (
-              <div className="absolute bottom-0 left-0 right-0 px-6 pb-10 pt-20 bg-gradient-to-t from-black/80 to-transparent flex flex-col justify-end">
-                {/* Caption */}
-                {post.caption && (
-                  <p className="text-white text-[14px] font-medium leading-relaxed mb-4 line-clamp-3">
-                    {post.caption}
-                  </p>
-                )}
-                
-                <div className="flex items-center justify-between gap-4">
-                  {/* Play/Pause */}
-                  <button
-                    onClick={toggleFsPlay}
-                    className="w-12 h-12 rounded-full bg-white/15 backdrop-blur-sm border border-white/20 flex items-center justify-center text-white hover:bg-white/25 transition-all"
-                  >
-                    {fsPlaying ? <Pause size={20} /> : <Play size={20} className="translate-x-0.5" />}
-                  </button>
-
-                  {/* Mute */}
-                  <button
-                    onClick={toggleFsMute}
-                    className="w-12 h-12 rounded-full bg-white/15 backdrop-blur-sm border border-white/20 flex items-center justify-center text-white hover:bg-white/25 transition-all"
-                  >
-                    {fsMuted ? <VolumeX size={20} /> : <Volume2 size={20} />}
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>,
-          document.body
-        )}
-
-
         {/* Media Carousel (Images & Videos) */}
         {mediaItems.length > 0 && (mediaItems.length > 1 || mediaItems[0].type === "image") && (
-          <div className="group relative mb-4 w-full">
-            <div className="relative overflow-hidden rounded-md border border-border bg-card">
+          <div className="group relative -mx-3 mb-4 w-[calc(100%+1.5rem)] sm:mx-0 sm:w-full">
+            <div className="relative overflow-hidden border-y border-border bg-card sm:rounded-md sm:border">
               <div 
-                className={`flex aspect-video transition-transform duration-700 ease-expo ${inlineMediaHeight}`}
+                className={`flex transition-transform duration-300 ease-out motion-reduce:transition-none ${inlineMediaHeight}`}
                 style={{ transform: `translateX(-${activeIndex * 100}%)` }}
               >
                 {mediaItems.map((item, i) => (
@@ -642,9 +501,11 @@ const PostCard = ({
                     {item.type === "image" ? (
                       <img 
                         src={item.url} 
-                        alt="" 
+                        alt={post.imageCaptions?.[i] || post.caption || "Post image"}
+                        loading={i === activeIndex ? "eager" : "lazy"}
+                        decoding="async"
                         className="h-full w-full cursor-zoom-in object-contain"
-                        onClick={() => setImgExpandedIndex(imagesList.indexOf(item.url))}
+                        onClick={(event) => openFullscreen(event, item.url)}
                       />
                     ) : (
                       <div className="w-full relative">
@@ -660,11 +521,13 @@ const PostCard = ({
                          ) : (
                            <video 
                              ref={i === activeIndex ? videoRef : null}
-                             src={item.url} 
+                             src={i === activeIndex ? playableSource(item.url) : undefined}
+                             poster={videoPoster(item.url)}
+                             preload={i === activeIndex ? "auto" : "none"}
                              loop 
                              playsInline 
                              muted 
-                             autoPlay={i === activeIndex}
+                             autoPlay={i === activeIndex && expandedMediaIndex === null}
                              controls
                              className="h-full w-full bg-black object-contain"
                            />
@@ -680,7 +543,8 @@ const PostCard = ({
                    {activeIndex > 0 && (
                      <button 
                        onClick={(e) => { e.stopPropagation(); setActiveIndex(p => p - 1) }} 
-                       className="absolute left-3 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-white/10 backdrop-blur-xl flex items-center justify-center text-white hover:bg-white/20 transition-all border border-white/10 z-10 shadow-2xl"
+                       aria-label="Previous media"
+                       className="absolute left-3 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-white/10 backdrop-blur-xl flex items-center justify-center text-white hover:bg-white/20 transition-all border border-white/10 z-10 shadow-2xl"
                      >
                        <ChevronLeft size={16} />
                      </button>
@@ -688,19 +552,21 @@ const PostCard = ({
                    {activeIndex < mediaItems.length - 1 && (
                      <button 
                        onClick={(e) => { e.stopPropagation(); setActiveIndex(p => p + 1) }} 
-                       className="absolute right-3 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-white/10 backdrop-blur-xl flex items-center justify-center text-white hover:bg-white/20 transition-all border border-white/10 z-10 shadow-2xl"
+                       aria-label="Next media"
+                       className="absolute right-3 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-white/10 backdrop-blur-xl flex items-center justify-center text-white hover:bg-white/20 transition-all border border-white/10 z-10 shadow-2xl"
                      >
                        <ChevronRight size={16} />
                      </button>
                    )}
-                   <div className="absolute bottom-4 left-0 right-0 flex justify-center gap-1.5 pointer-events-none">
-                     {mediaItems.map((_, i) => (
-                       <div key={i} className={`h-1 rounded-full transition-all duration-500 ${i === activeIndex ? 'w-5 bg-white' : 'w-1 bg-white/20'}`} />
-                     ))}
-                   </div>
+                   <span aria-live="polite" className="pointer-events-none absolute left-3 top-3 rounded-full bg-black/50 px-2.5 py-1 text-xs tabular-nums text-white">
+                     {activeIndex + 1} / {mediaItems.length}
+                   </span>
                  </>
               )}
             </div>
+            <button type="button" aria-label="Expand media" onClick={(event) => openFullscreen(event, mediaItems[activeIndex]?.url)} className="absolute right-2 top-2 z-10 grid size-11 place-items-center rounded-full bg-black/40 text-white hover:bg-black/60">
+              <Maximize2 size={18} />
+            </button>
           </div>
         )}
 
@@ -826,37 +692,16 @@ const PostCard = ({
 
       </div>
 
-      {/* Expanded image lightbox */}
-      {imgExpandedIndex !== null && (
-        <div className="fixed inset-0 z-[100] bg-[#050505]/95 backdrop-blur-2xl flex items-center justify-center p-4 flex-col" onClick={() => setImgExpandedIndex(null)}>
-          <button className="absolute top-6 right-6 w-12 h-12 bg-white/10 rounded-full flex items-center justify-center hover:bg-white/20 transition-all z-10 backdrop-blur-md shadow-2xl">
-            <X size={24} className="text-white" />
-          </button>
-          
-          <div className="relative w-full max-w-6xl h-full flex items-center justify-center" onClick={e => e.stopPropagation()}>
-            <img src={imagesList[imgExpandedIndex]} alt="" className="max-h-[90vh] max-w-full rounded-[20px] object-contain shadow-2xl" />
-            
-            {imagesList.length > 1 && (
-               <>
-                 <button onClick={(e) => { e.stopPropagation(); setImgExpandedIndex(p => (p! - 1 + imagesList.length) % imagesList.length) }} className="absolute left-6 top-1/2 -translate-y-1/2 w-14 h-14 rounded-full bg-white/10 backdrop-blur-xl flex items-center justify-center text-white hover:bg-white/20 transition-all border border-white/20 hover:scale-110 z-10">
-                   <ChevronLeft size={28} />
-                 </button>
-                 <button onClick={(e) => { e.stopPropagation(); setImgExpandedIndex(p => (p! + 1) % imagesList.length) }} className="absolute right-6 top-1/2 -translate-y-1/2 w-14 h-14 rounded-full bg-white/10 backdrop-blur-xl flex items-center justify-center text-white hover:bg-white/20 transition-all border border-white/20 hover:scale-110 z-10">
-                   <ChevronRight size={28} />
-                 </button>
-               </>
-            )}
-          </div>
-
-          {imagesList.length > 1 && (
-             <div className="absolute bottom-10 flex justify-center gap-2 pointer-events-none w-full">
-               {imagesList.map((_, i) => (
-                  <div key={i} className={`h-2 rounded-full transition-all duration-300 shadow-lg ${i === imgExpandedIndex ? 'w-8 bg-white' : 'w-2 bg-white/30'}`} />
-               ))}
-             </div>
-          )}
-        </div>
-      )}
+      <FeedMediaViewer
+        items={mediaItems}
+        index={expandedMediaIndex}
+        caption={post.caption || post.articleTitle}
+        onIndexChange={(index) => {
+          videoRef.current?.pause();
+          setExpandedMediaIndex(index);
+          if (index !== null) setActiveIndex(index);
+        }}
+      />
     </>
   );
 };
@@ -1049,7 +894,7 @@ const Feed = () => {
 
   const [firstPost, ...remainingPosts] = posts;
   const renderPost = (post: FeedPost) => (
-    <article id={`post-${post.id}`} {...(!post.locked && (!post.membersOnly || user) ? contentTracking(post.type === "article" ? "article" : "post", post.id, post.articleTitle, post.createdAt) : {})} className="mx-auto w-full min-w-0 max-w-2xl px-5 sm:px-8">
+    <article id={`post-${post.id}`} {...(!post.locked && (!post.membersOnly || user) ? contentTracking(post.type === "article" ? "article" : "post", post.id, post.articleTitle, post.createdAt) : {})} className="mx-auto w-full min-w-0 max-w-2xl px-3 sm:px-8">
       <div className="border-b border-border py-5 sm:py-6">
         <PostCard
           post={post}
@@ -1103,7 +948,7 @@ const Feed = () => {
             <StoriesSection showLabel={false} />
           </header>
           {loading ? (
-            <div className="mx-auto w-full max-w-2xl px-5 sm:px-8">
+            <div className="mx-auto w-full max-w-2xl px-3 sm:px-8">
               <p className="sr-only" role="status">Loading posts</p>
               {Array.from({ length: 2 }, (_, index) => (
                 <div key={index} aria-hidden="true" className="space-y-4 border-b border-border py-5">
