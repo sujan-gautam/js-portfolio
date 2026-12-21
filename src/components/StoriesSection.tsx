@@ -26,10 +26,11 @@ const storyAnimations = `
   }
 `;
 
-const StoriesSection = ({ showLabel = true }: { showLabel?: boolean }) => {
+const StoriesSection = ({ showLabel = true, compact = false }: { showLabel?: boolean; compact?: boolean }) => {
   const { user, loading: authLoading } = useAuth();
   const [stories, setStories] = useState<StoryItem[]>([]);
   const [music, setMusic] = useState<MusicItem[]>([]);
+  const [failedStoryImage, setFailedStoryImage] = useState<string | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [bgPlayer, setBgPlayer] = useState<any>(null);
@@ -342,7 +343,7 @@ const StoriesSection = ({ showLabel = true }: { showLabel?: boolean }) => {
   if (!isLoading && !hasStories && !hasMusic) return null;
 
   return (
-    <div className="px-4 py-4 relative">
+    <div className={compact ? "relative py-3" : "px-4 py-4 relative"}>
       <style>{storyAnimations}</style>
       {storyViewerOpen && currentViewerStory && (
         <SEO 
@@ -397,7 +398,7 @@ const StoriesSection = ({ showLabel = true }: { showLabel?: boolean }) => {
         <p className="mb-4 text-xs font-bold uppercase tracking-[0.2em] text-white">Stories:</p>
       )}
 
-      <div className="flex items-end gap-4">
+      <div className={compact ? "flex min-h-16 items-center gap-4" : "flex items-end gap-4"}>
         {isLoading ? (
           <div className="flex gap-4">
             <Skeleton className="w-16 h-16 rounded-full opacity-20 border border-white/5" />
@@ -406,13 +407,14 @@ const StoriesSection = ({ showLabel = true }: { showLabel?: boolean }) => {
         ) : (
           <>
             {hasStories && (
-              <button onClick={openStories} className="relative w-16 h-16 rounded-full p-[3px] flex-shrink-0 cursor-pointer group focus:outline-none">
+              <button onClick={openStories} aria-label="Open stories" className="relative w-16 h-16 rounded-full p-[3px] flex-shrink-0 cursor-pointer group focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
                 <div className="absolute inset-0 rounded-full border-2 border-dashed border-[#CB2729] animate-[spin_8s_linear_infinite] group-hover:border-solid transition-all" />
                 <div className="w-full h-full rounded-full overflow-hidden border-4 border-background bg-secondary relative z-10 shadow-md flex items-center justify-center">
-                  {!isFirstStoryRestricted && storyImage ? (
+                  {!isFirstStoryRestricted && storyImage && storyImage !== failedStoryImage ? (
                     <img 
                       src={storyImage} 
                       alt="Story" 
+                      onError={() => setFailedStoryImage(storyImage)}
                       className="w-full h-full object-cover group-hover:scale-110 transition-all duration-500"
                     />
                   ) : (
@@ -435,15 +437,15 @@ const StoriesSection = ({ showLabel = true }: { showLabel?: boolean }) => {
                   disabled={!isBgPlayerReady}
                   aria-label={`${isPlayingBg ? "Pause" : "Play"} ${musicTitle}`}
                   title={musicArtist ? `${musicTitle} — ${musicArtist}` : musicTitle}
-                  className="group/note flex w-32 flex-col items-center gap-2 rounded-xl font-inter focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-wait"
+                  className={cn("group/note flex items-center gap-2 rounded-xl font-inter focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-wait", compact ? "min-w-0 flex-1 flex-row-reverse justify-end" : "w-32 flex-col")}
                 >
-                  <span className="relative z-10 block w-full rounded-xl border border-border bg-secondary px-2.5 py-1.5 text-center transition-colors group-hover/note:bg-muted">
+                  <span className={cn("relative z-10 block rounded-xl border border-border bg-secondary px-2.5 py-2 transition-colors group-hover/note:bg-muted", compact ? "min-w-0 max-w-40 flex-1 text-left" : "w-full text-center")}>
                     <span className="line-clamp-2 break-words text-xs font-semibold leading-tight text-foreground">{musicTitle}</span>
                     {musicArtist && <span className="mt-0.5 block truncate text-[11px] leading-tight text-muted-foreground">{musicArtist}</span>}
-                    <span aria-hidden="true" className="absolute -bottom-1 left-8 size-2 rounded-full bg-secondary transition-colors group-hover/note:bg-muted" />
-                    <span aria-hidden="true" className="absolute -bottom-2.5 left-10 size-1 rounded-full bg-secondary transition-colors group-hover/note:bg-muted" />
+                    {!compact && <span aria-hidden="true" className="absolute -bottom-1 left-8 size-2 rounded-full bg-secondary transition-colors group-hover/note:bg-muted" />}
+                    {!compact && <span aria-hidden="true" className="absolute -bottom-2.5 left-10 size-1 rounded-full bg-secondary transition-colors group-hover/note:bg-muted" />}
                   </span>
-                  <span className="relative flex size-14 items-center justify-center rounded-full border border-border bg-card">
+                  <span className="relative flex size-14 shrink-0 items-center justify-center rounded-full border border-border bg-card">
                     <Music size={20} className="text-muted-foreground" aria-hidden="true" />
                     <img
                       src={`https://i.ytimg.com/vi/${currentBgMusic.videoId}/mqdefault.jpg`}

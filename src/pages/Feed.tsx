@@ -28,7 +28,7 @@ const postDateFormat = new Intl.DateTimeFormat("en", {
   year: "numeric",
 });
 
-const inlineMediaHeight = "aspect-[4/5] max-h-[70svh] sm:aspect-video sm:max-h-[65dvh]";
+const desktopMediaHeight = "sm:h-[min(calc((100vw_-_4rem)*9/16),21.375rem,65dvh)]";
 const postAction = "inline-flex min-h-11 items-center gap-2 rounded-md px-2 text-sm text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring";
 
 interface MusicData {
@@ -46,6 +46,7 @@ const PostCard = ({
   setMusicData,
   playingMusicId,
   isIOS,
+  firstPost = false,
   settings,
   ytPlayer,
   isMusicReady
@@ -57,10 +58,12 @@ const PostCard = ({
   setMusicData: (d: any) => void;
   playingMusicId: string | null;
   isIOS: boolean;
+  firstPost?: boolean;
   settings: AdminSettings | null;
   ytPlayer: any;
   isMusicReady: boolean;
 }) => {
+  const mediaHeight = `${firstPost ? "h-[clamp(15rem,calc(100cqh_-_19rem),32rem)]" : "h-[min(125vw,70svh)]"} ${desktopMediaHeight}`;
   const showMusicUI = !isIOS || (playingMusicId === initialPost.id && isMusicReady);
   const { user } = useAuth();
   const [post, setPost] = useState(initialPost);
@@ -461,7 +464,7 @@ const PostCard = ({
           <div className="relative -mx-3 mb-4 overflow-hidden border-y border-border bg-black sm:mx-0 sm:rounded-lg sm:border">
             {youtubeVideoId(mediaItems[0].url) ? (
               <div className="w-full relative cursor-pointer" onClick={openFullscreen}>
-                 <img src={getYTThumbnail(mediaItems[0].url) || ""} className={`w-full object-contain ${inlineMediaHeight}`} />
+                 <img src={getYTThumbnail(mediaItems[0].url) || ""} className={`w-full object-contain ${mediaHeight}`} />
                  <div className="absolute inset-0 bg-black/20 flex items-center justify-center">
                     <div className="w-14 h-14 rounded-full bg-black/40 backdrop-blur-md border border-white/10 flex items-center justify-center">
                        <PlayCircle size={24} className="text-white" />
@@ -479,7 +482,7 @@ const PostCard = ({
                 muted 
                 autoPlay 
                 controls 
-                className={`w-full bg-black object-contain ${inlineMediaHeight}`}
+                className={`w-full bg-black object-contain ${mediaHeight}`}
               />
             )}
             <button type="button" aria-label="Expand media" onClick={(event) => openFullscreen(event, mediaItems[activeIndex]?.url)} className="absolute right-2 top-2 z-10 grid size-11 place-items-center rounded-full bg-black/40 text-white hover:bg-black/60">
@@ -493,15 +496,15 @@ const PostCard = ({
           <div className="group relative -mx-3 mb-4 w-[calc(100%+1.5rem)] sm:mx-0 sm:w-full">
             <div className="relative overflow-hidden border-y border-border bg-card sm:rounded-md sm:border">
               <div 
-                className={`flex transition-transform duration-300 ease-out motion-reduce:transition-none ${inlineMediaHeight}`}
+                className={`flex w-full transition-transform duration-300 ease-out motion-reduce:transition-none ${mediaHeight}`}
                 style={{ transform: `translateX(-${activeIndex * 100}%)` }}
               >
                 {mediaItems.map((item, i) => (
-                  <div key={i} className="min-w-full flex justify-center bg-[#0a0a0a]">
+                  <div key={i} data-feed-slide className="flex h-full w-full shrink-0 items-center justify-center bg-[#0a0a0a]">
                     {item.type === "image" ? (
                       <img 
                         src={item.url} 
-                        alt={post.imageCaptions?.[i] || post.caption || "Post image"}
+                        alt={post.imageCaptions?.[i] || post.content || post.caption || "Post image"}
                         loading={i === activeIndex ? "eager" : "lazy"}
                         decoding="async"
                         className="h-full w-full cursor-zoom-in object-contain"
@@ -695,7 +698,7 @@ const PostCard = ({
       <FeedMediaViewer
         items={mediaItems}
         index={expandedMediaIndex}
-        caption={post.caption || post.articleTitle}
+        caption={post.type === "article" ? post.articleTitle : post.content || post.caption}
         onIndexChange={(index) => {
           videoRef.current?.pause();
           setExpandedMediaIndex(index);
@@ -893,9 +896,9 @@ const Feed = () => {
   }, [musicData?.videoId, ytPlayer]);
 
   const [firstPost, ...remainingPosts] = posts;
-  const renderPost = (post: FeedPost) => (
+  const renderPost = (post: FeedPost, first = false) => (
     <article id={`post-${post.id}`} {...(!post.locked && (!post.membersOnly || user) ? contentTracking(post.type === "article" ? "article" : "post", post.id, post.articleTitle, post.createdAt) : {})} className="mx-auto w-full min-w-0 max-w-2xl px-3 sm:px-8">
-      <div className="border-b border-border py-5 sm:py-6">
+      <div className={`border-b border-border ${first ? "py-4" : "py-5"} sm:py-6`}>
         <PostCard
           post={post}
           showAlert={setAlertMessage}
@@ -904,6 +907,7 @@ const Feed = () => {
           setMusicData={setMusicData}
           playingMusicId={musicData?.id || null}
           isIOS={isIOS}
+          firstPost={first}
           settings={settings}
           ytPlayer={ytPlayer}
           isMusicReady={isMusicReady}
@@ -943,9 +947,9 @@ const Feed = () => {
         className="relative min-h-0 flex-1 [container-type:size] overflow-y-auto overscroll-y-contain [scrollbar-width:none] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [@media(pointer:coarse)]:snap-y [@media(pointer:coarse)]:snap-mandatory"
       >
         <div className="snap-start snap-always [@media(pointer:coarse)]:min-h-full">
-          <header className="mx-auto w-full max-w-2xl px-1 font-poppins sm:px-4">
+          <header className="mx-auto w-full max-w-2xl border-b border-border px-3 font-poppins sm:px-8">
             <h1 id="feed-heading" className="sr-only">Feed</h1>
-            <StoriesSection showLabel={false} />
+            <StoriesSection showLabel={false} compact />
           </header>
           {loading ? (
             <div className="mx-auto w-full max-w-2xl px-3 sm:px-8">
@@ -965,7 +969,7 @@ const Feed = () => {
               ))}
             </div>
           ) : firstPost ? (
-            renderPost(firstPost)
+            renderPost(firstPost, true)
           ) : (
             <p role="status" className="mx-auto w-full max-w-2xl px-5 py-8 text-sm text-muted-foreground sm:px-8">
               {loadFailed ? "Couldn’t load posts. Refresh to try again." : "No posts yet."}

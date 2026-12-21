@@ -29,7 +29,7 @@ test("public content is crawlable, canonical, and absent when restricted", async
     const galleryVideo = "https://res.cloudinary.com/test/video/upload/v1/gallery.mov";
     const galleryMp4 = "https://res.cloudinary.com/test/video/upload/f_mp4/v1/gallery.mp4";
     const [post, hiddenPost, article, story, hiddenStory, inactiveStory] = await Promise.all([
-      Feed.create({ caption: "Public test post", content: "Original post body", images: [photo, galleryVideo, anotherPhoto], videoUrl: "https://youtu.be/dQw4w9WgXcQ", published: true }),
+      Feed.create({ caption: "Public test post", articleTitle: "(Draft) New Post", content: "Original post body", images: [photo, galleryVideo, anotherPhoto], videoUrl: "https://youtu.be/dQw4w9WgXcQ", published: true }),
       Feed.create({ caption: "Private post title", content: "Private post body", images: [galleryVideo], membersOnly: true, published: true }),
       BlogPost.create({ title: "An article", slug: "an-article", status: "Published", content: `<p>Article text</p><img src="${anotherPhoto}"><script>alert('hidden script')</script>` }),
       Story.create({ title: "Public video story", type: "video", active: true, image: "https://res.cloudinary.com/test/video/upload/v1/story.mp4", createdAt: new Date() }),
@@ -57,6 +57,7 @@ test("public content is crawlable, canonical, and absent when restricted", async
     const publicPost = await fetch(origin + `/post/${post.id}`);
     assert.equal(publicPost.status, 200);
     const $ = load(await publicPost.text());
+    assert.ok(!$("title").text().includes("(Draft) New Post"));
     assert.equal($('link[rel="canonical"]').attr("href"), site + `/post/${post.id}`);
     assert.ok($('script[type="module"]').length);
     assert.match($("#root").text(), /Original post body/);
