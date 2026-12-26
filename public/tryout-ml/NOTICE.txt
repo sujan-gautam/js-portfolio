@@ -1,0 +1,41 @@
+MediaPipe Tasks Vision 0.10.32 and MediaPipe Selfie Segmentation
+Copyright Google LLC. Distributed under the Apache License, Version 2.0.
+See LICENSE.txt in this directory.
+
+SDK source: https://github.com/google-ai-edge/mediapipe
+SDK package: https://www.npmjs.com/package/@mediapipe/tasks-vision/v/0.10.32
+Unmodified model: https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/1/selfie_segmenter.tflite
+Model card: https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MediaPipe%20Selfie%20Segmentation.pdf
+
+The application adds its own lighting and compositing effects. Those effects
+are not part of the upstream model and do not modify the model weights.
+
+Depth Anything V2 Small (Apache License 2.0)
+Copyright the Depth Anything authors.
+Quantized ONNX conversion: onnx-community/depth-anything-v2-small.
+Pinned revision: 4472b7362082ad9968fee890ca0f1e5aca36b93d
+Source: https://huggingface.co/onnx-community/depth-anything-v2-small
+Upstream: https://github.com/DepthAnything/Depth-Anything-V2
+model_quantized.onnx SHA-256:
+fcf51f1b230362b28690bb9d1809bf0431f29cad20534e3f589bd7285547f20d
+Only the Apache-licensed Small model is included, not the noncommercial larger models.
+
+Transformers.js 3.8.1 (Apache License 2.0)
+Copyright Hugging Face and contributors.
+https://github.com/huggingface/transformers.js
+
+ONNX Runtime Web 1.22.0-dev.20250409-89f8206ba4 (MIT)
+Copyright Microsoft Corporation. See ONNX-RUNTIME-LICENSE.txt.
+https://github.com/microsoft/onnxruntime
+
+Mediabunny 1.66.8 (Mozilla Public License 2.0)
+Copyright Vanilagy and contributors.
+Unmodified library source is available at:
+https://github.com/Vanilagy/mediabunny/tree/v1.66.8
+https://www.npmjs.com/package/mediabunny/v/1.66.8
+See MEDIABUNNY-LICENSE.txt. No application-specific changes were made to the library.
+
+Caveat font, packaged by @fontsource/caveat 5.2.8
+Copyright 2014 The Caveat Project Authors.
+https://github.com/googlefonts/caveat
+Distributed under the SIL Open Font License 1.1. See CAVEAT-OFL.txt.

@@ -1,0 +1,368 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Tryout Planning API",
+    "version": "1.0.0",
+    "description": "Metadata-to-recipe planning. Hosted rendering, media uploads and billing are not enabled."
+  },
+  "servers": [
+    {
+      "url": "/api/tryout/v1"
+    }
+  ],
+  "paths": {
+    "/capabilities": {
+      "get": {
+        "summary": "Read supported operations and preset catalog",
+        "responses": {
+          "200": {
+            "description": "Capabilities, models, layout presets and optical filter engine/effect/preset catalog"
+          }
+        }
+      }
+    },
+    "/plans": {
+      "post": {
+        "summary": "Create a ranked collection of composition recipes",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ranked preset catalog and authenticated client ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "api",
+                    "clientId",
+                    "recipes"
+                  ],
+                  "properties": {
+                    "api": {
+                      "const": "tryout.v1"
+                    },
+                    "clientId": {
+                      "type": "string"
+                    },
+                    "recipes": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 64,
+                      "items": {
+                        "$ref": "#/components/schemas/Recipe"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or absent bearer key"
+          },
+          "413": {
+            "description": "Request larger than 256 KB"
+          },
+          "422": {
+            "description": "Invalid asset descriptors or format"
+          },
+          "429": {
+            "description": "Per-process tenant rate limit exceeded"
+          },
+          "503": {
+            "description": "API clients not configured"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "schemas": {
+      "PlanRequest": {
+        "type": "object",
+        "required": [
+          "assets"
+        ],
+        "properties": {
+          "format": {
+            "enum": [
+              "story",
+              "post",
+              "square"
+            ],
+            "default": "story"
+          },
+          "assets": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 256,
+            "items": {
+              "$ref": "#/components/schemas/Asset"
+            }
+          }
+        }
+      },
+      "Asset": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "width",
+          "height"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "kind": {
+            "enum": [
+              "image",
+              "video"
+            ]
+          },
+          "width": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 100000
+          },
+          "height": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 100000
+          },
+          "analysis": {
+            "type": "object",
+            "properties": {
+              "luminance": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "personCoverage": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "depthVariation": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
+          }
+        }
+      },
+      "Recipe": {
+        "type": "object",
+        "required": [
+          "schema",
+          "engine",
+          "presetId",
+          "assetIds",
+          "settings",
+          "analysis"
+        ],
+        "properties": {
+          "schema": {
+            "const": "tryout.recipe.v1"
+          },
+          "engine": {
+            "const": "tryout.canvas.v1"
+          },
+          "presetId": {
+            "enum": [
+              "daybreak",
+              "fieldnotes",
+              "bloom",
+              "postcards",
+              "afterhours",
+              "panorama",
+              "rosereel",
+              "cutandframe",
+              "linenalbum",
+              "midnightprints",
+              "vellum",
+              "gallerywall",
+              "papertrail",
+              "pressedpetals",
+              "heartarchive",
+              "citysnaps",
+              "autumncamera",
+              "silverframe",
+              "windowdiary",
+              "deskletters",
+              "dayinframes",
+              "cafenotes",
+              "auroraglass",
+              "photobooth"
+            ]
+          },
+          "assetIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "settings": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "filters": {
+                "$ref": "#/components/schemas/Filter"
+              }
+            }
+          },
+          "analysis": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "score": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "collection": {
+            "type": "string",
+            "enum": [
+              "Paper",
+              "Prints",
+              "Floral",
+              "Night",
+              "Film",
+              "Minimal",
+              "Stories",
+              "Camera",
+              "Editorial",
+              "Light"
+            ]
+          }
+        }
+      },
+      "Filter": {
+        "type": "object",
+        "description": "Tryout optical filter stack, applied before composition. Original PNG alpha is preserved.",
+        "required": [
+          "schema",
+          "engine",
+          "presetId",
+          "strength",
+          "effects"
+        ],
+        "properties": {
+          "schema": {
+            "const": "tryout.filter.v1"
+          },
+          "engine": {
+            "const": "tryout.optics.v1"
+          },
+          "presetId": {
+            "enum": [
+              "original",
+              "custom",
+              "pearl",
+              "halation",
+              "silver",
+              "noir",
+              "prism",
+              "chrome",
+              "citrus",
+              "velvet",
+              "cyanotype",
+              "infrared",
+              "flash",
+              "aurora",
+              "anamorphic",
+              "print"
+            ]
+          },
+          "strength": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "effects": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "$ref": "#/components/schemas/FilterEffect"
+            }
+          }
+        }
+      },
+      "FilterEffect": {
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "enabled",
+          "params"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "type": {
+            "enum": [
+              "tone",
+              "grade",
+              "bloom",
+              "halation",
+              "diffusion",
+              "darkbloom",
+              "streak",
+              "chromatic",
+              "gradientmap",
+              "colorfield",
+              "grain",
+              "vignette",
+              "glints",
+              "channels"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "params": {
+            "type": "object",
+            "description": "Parameters, defaults and ranges are returned by GET /capabilities in filters.effects.",
+            "additionalProperties": {
+              "type": [
+                "number",
+                "string"
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}
