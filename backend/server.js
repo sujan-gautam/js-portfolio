@@ -12,6 +12,7 @@ import { fileURLToPath } from "url";
 import { SITE, INDEX_ROBOTS, PRIVATE_ROBOTS, PUBLIC_QUERIES, assetUrl, canonicalPath, contentSchema, describeContent, escapeMarkup, plainText, renderContent, renderListing, sitemapXml, watchEntries } from "./utils/publicSeo.js";
 
 import authRoutes from "./routes/authRoutes.js";
+import tryoutRoutes from "./routes/tryoutRoutes.js";
 import passport from "passport";
 import { repairLegacyBlogSlugs } from "./utils/blogPublishing.js";
 
@@ -78,6 +79,7 @@ app.use(cors({
   allowedHeaders: ["Content-Type","Authorization","X-Requested-With"],
   optionsSuccessStatus: 204,      // Some browsers choke on 200 for OPTIONS
 }));
+app.use("/api/tryout/v1", tryoutRoutes);
 app.use(express.json({ limit: "50mb" }));
 app.use(express.urlencoded({ limit: "50mb", extended: true }));
 
@@ -145,7 +147,7 @@ function listPublicContent(kind, limit) {
   return query.lean();
 }
 
-const STATIC_PAGES = ["/", "/about/", "/feed/", "/portfolio/", "/contact/", "/blog",
+const STATIC_PAGES = ["/tryout/", "/", "/about/", "/feed/", "/portfolio/", "/contact/", "/blog",
   "/techy-pos/", "/mitas-kitchen/", "/golden-deals/", "/webwithfreelancer/", "/project-ida/", "/trace/", "/privacy/", "/terms/"];
 
 app.get(["/sitemap.xml", "/api/sitemap.xml"], async (_req, res) => {
@@ -1329,6 +1331,9 @@ app.get("*", async (req, res, next) => {
       desc = "Privacy Policy for sujan1919.com.np. Learn how we handle your personal data and privacy settings.";
       keywords = "privacy policy sujan gautam";
       ogImage = "https://res.cloudinary.com/dspj4fc14/image/upload/v1782236920/exact-echo/og/og_home.jpg";
+    } else if (pathClean === "/tryout") {
+      title = "Tryout — Photo and video layouts";
+      desc = "Arrange your photos and videos into post and story layouts, add effects, and download them in your browser.";
     } else if (pathClean === "/terms") {
       title = "Terms of Service — Sujan Gautam";
       desc = "Terms of Service for sujan1919.com.np. Read the terms, conditions, and usage policies of this website.";
@@ -1337,7 +1342,7 @@ app.get("*", async (req, res, next) => {
     }
 
     if (!requested) {
-      body = await renderPublicListing(pathClean);
+      body = pathClean === "/tryout" ? renderListing("Tryout", [], "Create photo and video layouts in your browser.") : await renderPublicListing(pathClean);
       const normalized = STATIC_PAGES.find((page) => page.replace(/\/$/, "") === pathClean);
       if (normalized) canonicalUrl = SITE + normalized;
       else if (!pathClean.startsWith("/admin")) {

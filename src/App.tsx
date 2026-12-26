@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { lazy } from "react";
-import { BrowserRouter, Route, Routes, useSearchParams } from "react-router-dom";
+import { lazy, Suspense } from "react";
+import { BrowserRouter, Route, Routes, useLocation, useSearchParams } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -100,11 +100,17 @@ const Feed = lazy(() => import("./pages/Feed"));
 const Portfolio = lazy(() => import("./pages/Portfolio"));
 const Contact = lazy(() => import("./pages/Contact"));
 const FeedPostPage = lazy(() => import("./pages/PostPage").then((module) => ({ default: module.FeedPostPage })));
+const Tryout = lazy(() => import("./pages/Tryout"));
 const BottomNav = lazy(() => import("@/components/BottomNav"));
 
 function LegacyFeedRoute() {
   const [params] = useSearchParams();
   return <>{params.has("story") && <VersionedStories showLabel={false} />}<LegacyFeed /></>;
+}
+
+function PublicAnalytics() {
+  const location = useLocation();
+  return location.pathname.startsWith("/tryout") ? null : <AnalyticsTracker />;
 }
 
 const App = () => (
@@ -114,8 +120,9 @@ const App = () => (
         <Toaster />
         <Sonner />
         <BrowserRouter>
-          <AnalyticsTracker />
+          <PublicAnalytics />
           <Routes>
+            <Route path="/tryout/" element={<Suspense fallback={<div className="p-8 text-center">Loading Tryout…</div>}><Tryout /></Suspense>} />
             {/* ── Public ────────────────────────────────── */}
             <Route path="/" element={<VersionedPage page="home" v1={<LegacyHome />} v2={<Index />} />} />
             <Route path="/about/" element={<VersionedPage page="about" v1={<LegacyAbout />} v2={<About />} />} />
@@ -231,6 +238,7 @@ const App = () => (
 
         {/* Footer and Bottom Nav */}
         <Routes>
+          <Route path="/tryout/*" element={null} />
           <Route path="/admin/*" element={null} />
           <Route 
             path="*" 
