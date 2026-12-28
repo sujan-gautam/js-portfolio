@@ -1,3 +1,6 @@
+import "@/components/feed/feed.css";
+import { useFeedViewport, useActiveFeedPost, usePostMediaSize } from "@/components/feed/useFeedLayout";
+import { usePostAudio, type PostAudioState, type PostAudioPlayer } from "@/components/feed/usePostAudio";
 import { contentTracking } from "@/lib/contentTracking";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { createPortal } from "react-dom";
@@ -31,40 +34,32 @@ const postDateFormat = new Intl.DateTimeFormat("en", {
 const desktopMediaHeight = "sm:h-[min(calc((100vw_-_4rem)*9/16),21.375rem,65dvh)]";
 const postAction = "inline-flex min-h-11 items-center gap-2 rounded-md px-2 text-sm text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring";
 
-interface MusicData {
-  id: string;
-  videoId: string;
-  startTime: number;
-  endTime?: number;
-}
+type BlogArticle = FeedPost & { _id?: string; status?: string; excerpt?: string; seo?: { description?: string }; categoryName?: string };
+const reportActivity = (action: string, name: string, detail: string) =>
+  (window as Window & { reportActivity?: (action: string, name: string, detail: string) => void }).reportActivity?.(action, name, detail);
 
 const PostCard = ({ 
   post: initialPost, 
   showAlert, 
   globalMute, 
   setGlobalMute, 
-  setMusicData,
-  playingMusicId,
-  isIOS,
-  firstPost = false,
+  isActive,
+  audioStatus,
+  retryAudio,
   settings,
-  ytPlayer,
-  isMusicReady
+  ytPlayer
 }: { 
   post: FeedPost; 
   showAlert: (msg: string) => void; 
   globalMute: boolean; 
   setGlobalMute: (v: boolean) => void;
-  setMusicData: (d: any) => void;
-  playingMusicId: string | null;
-  isIOS: boolean;
-  firstPost?: boolean;
+  isActive: boolean;
+  audioStatus: PostAudioState;
+  retryAudio: () => void;
   settings: AdminSettings | null;
-  ytPlayer: any;
-  isMusicReady: boolean;
+  ytPlayer: PostAudioPlayer | null;
 }) => {
-  const mediaHeight = `${firstPost ? "h-[clamp(15rem,calc(100cqh_-_19rem),32rem)]" : "h-[min(125vw,70svh)]"} ${desktopMediaHeight}`;
-  const showMusicUI = !isIOS || (playingMusicId === initialPost.id && isMusicReady);
+  const mediaHeight = `feed-fit-media h-[min(125vw,70svh)] ${desktopMediaHeight}`;
   const { user } = useAuth();
   const [post, setPost] = useState(initialPost);
   const isLocked = post.locked || (post.membersOnly && !user);
@@ -83,7 +78,8 @@ const PostCard = ({
   const videoRef = useRef<HTMLVideoElement>(null);
   const [activeIndex, setActiveIndex] = useState(0);
 
-  const isMusicActive = playingMusicId === post.id;
+  const isMusicActive = isActive && audioStatus === "playing";
+  usePostMediaSize(postRef, !isLocked && !isHidden);
 
   const getYTThumbnail = (url: string) => {
     const id = youtubeVideoId(url);
@@ -125,79 +121,32 @@ const PostCard = ({
   }, [post.content, isTextOnly]);
 
   const isTooLong = isContentLong || hasDomOverflow;
+  const [captionExpanded, setCaptionExpanded] = useState(false);
+  const longCaption = (post.caption?.length || 0) > 160 || (post.caption?.split("\n").length || 0) > 2;
 
   useEffect(() => {
-    if (!hasTrackedView.current) {
-      const t = setTimeout(() => {
-        feedAPI.trackView(post.id);
-        hasTrackedView.current = true;
-      }, 2000); // Only track if user dwells on post for 2s
-      return () => clearTimeout(t);
-    }
-  }, [post.id]);
-
-  useEffect(() => {
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            visibleStartRef.current = Date.now();
-
-            if (videoRef.current && !isLocked && expandedMediaIndex === null) {
-              videoRef.current.play().catch(() => {});
-            }
-            if (post.musicVideoId && !isLocked) {
-              setMusicData({
-                id: post.id,
-                videoId: post.musicVideoId,
-                startTime: post.musicStartTime || 0,
-                endTime: post.musicEndTime || undefined
-              });
-            }
-          } else {
-            if (visibleStartRef.current) {
-              const duration = Math.round((Date.now() - visibleStartRef.current) / 1000);
-              if (duration >= 1.5) {
-                const name = `Feed Post: ${post.articleTitle || post.content?.substring(0, 30) || 'Untitled Post'}`;
-                (window as any).reportActivity?.('section_view', name, `Viewed post for ${duration}s`);
-              }
-              visibleStartRef.current = null;
-            }
-            if (videoRef.current) {
-              videoRef.current.pause();
-            }
-            if (playingMusicId === post.id) {
-              setMusicData(null);
-            }
-          }
-        });
-      },
-      { threshold: 0.5 }
-    );
-
-    if (postRef.current) observer.observe(postRef.current);
+    if (!isActive || isLocked) return;
+    visibleStartRef.current = Date.now();
+    const timer = setTimeout(() => {
+      if (!hasTrackedView.current) { feedAPI.trackView(post.id); hasTrackedView.current = true; }
+    }, 2000);
     return () => {
-      observer.disconnect();
+      clearTimeout(timer);
       if (visibleStartRef.current) {
-        const duration = Math.round((Date.now() - visibleStartRef.current) / 1000);
-        if (duration >= 1.5) {
-          const name = `Feed Post: ${post.articleTitle || post.content?.substring(0, 30) || 'Untitled Post'}`;
-          (window as any).reportActivity?.('section_view', name, `Viewed post for ${duration}s`);
-        }
+        const duration = (Date.now() - visibleStartRef.current) / 1000;
+        if (duration >= 1.5) reportActivity('section_view', `Feed Post: ${post.articleTitle || post.content?.substring(0, 30) || 'Untitled Post'}`, `Viewed post for ${Math.round(duration)}s`);
+        visibleStartRef.current = null;
       }
     };
-  }, [post.type, post.musicVideoId, post.id, playingMusicId, activeIndex, isLocked, expandedMediaIndex]);
+  }, [isActive, isLocked, post.id, post.articleTitle, post.content]);
 
-  // Handle auto-play when carousel index changes
   useEffect(() => {
-    if (expandedMediaIndex !== null) {
-      videoRef.current?.pause();
-      return;
-    }
-    if (videoRef.current && !isLocked) {
-      videoRef.current.play().catch(() => {});
-    }
-  }, [activeIndex, isLocked, expandedMediaIndex]);
+    const video = videoRef.current;
+    if (!video) return;
+    if (isActive && !isLocked && expandedMediaIndex === null) void video.play().catch(() => {});
+    else video.pause();
+    return () => video.pause();
+  }, [isActive, activeIndex, isLocked, expandedMediaIndex]);
 
   const formatCount = (num: number) => {
     if (num >= 1000000) return (num / 1000000).toFixed(1).replace(/\.0$/, '') + 'M';
@@ -216,6 +165,7 @@ const PostCard = ({
 
   const handleMuteToggle = (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (isActive && audioStatus === "unavailable") { setGlobalMute(false); retryAudio(); return; }
     const nextMute = !globalMute;
     setGlobalMute(nextMute);
     if (ytPlayer && typeof ytPlayer.unMute === 'function') {
@@ -227,7 +177,7 @@ const PostCard = ({
           ytPlayer.setVolume(100);
           ytPlayer.playVideo(); // Force play explicitly on interaction for iOS
         }
-      } catch (err) {}
+      } catch { /* Playback may require another user gesture. */ }
     }
   };
 
@@ -254,10 +204,10 @@ const PostCard = ({
           setPost(updated);
         }
         const titleStr = post.articleTitle || post.content?.substring(0, 30) || 'Post';
-        (window as any).reportActivity?.('react_story', `Reacted to post: ${titleStr}`, `Reaction: ${type}`);
+        reportActivity('react_story', `Reacted to post: ${titleStr}`, `Reaction: ${type}`);
       }
-    } catch (err: any) {
-      if (err.response?.data?.error) showAlert(err.response.data.error);
+    } catch (err) {
+      if (axios.isAxiosError<{ error?: string }>(err) && err.response?.data?.error) showAlert(err.response.data.error);
     }
   };
 
@@ -274,9 +224,9 @@ const PostCard = ({
         navigator.clipboard.writeText(getPostUrl());
       }
       const titleStr = post.articleTitle || post.content?.substring(0, 30) || 'Post';
-      (window as any).reportActivity?.('click', `Shared post: ${titleStr}`, `Shared or copied link`);
-    } catch (err: any) {
-      if (err.response?.data?.error) showAlert(err.response.data.error);
+      reportActivity('click', `Shared post: ${titleStr}`, `Shared or copied link`);
+    } catch (err) {
+      if (axios.isAxiosError<{ error?: string }>(err) && err.response?.data?.error) showAlert(err.response.data.error);
     }
   };
 
@@ -299,7 +249,7 @@ const PostCard = ({
 
   return (
     <>
-      <div ref={postRef} className="relative">
+      <div ref={postRef} className="feed-post relative" data-post-active={isActive} data-expanded={isExpanded || captionExpanded} data-audio-state={post.musicVideoId ? audioStatus : undefined}>
         {/* Post Header */}
         <div className="mb-3 flex items-center gap-3">
           <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-secondary text-secondary-foreground">
@@ -321,13 +271,13 @@ const PostCard = ({
                 </div>
               )}
             </div>
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+            <div className="feed-post-audio mt-0.5 flex min-w-0 items-center gap-2 overflow-hidden text-xs text-muted-foreground">
                {Number.isFinite(published.getTime()) && (
-                 <time dateTime={published.toISOString()}>{postDateFormat.format(published)}</time>
+                 <time className="shrink-0" dateTime={published.toISOString()}>{postDateFormat.format(published)}</time>
                )}
-               {post.musicVideoId && !isLocked && showMusicUI && (
+               {post.musicVideoId && !isLocked && (
                  <>
-                   <div className="flex items-center gap-1">
+                   <div className="flex min-w-0 items-center gap-1" title={audioStatus === "unavailable" && isActive ? "Audio unavailable" : post.musicTitle}>
                       <Music size={10} className={isMusicActive ? "text-red-500" : "text-muted-foreground"} />
                       <p className="text-[11px] text-muted-foreground font-medium truncate max-w-[140px]">
                         {post.musicTitle || "Original Audio"}
@@ -338,11 +288,12 @@ const PostCard = ({
             </div>
           </div>
           <div className="flex items-center gap-1">
-            {post.musicVideoId && !isLocked && showMusicUI && (
+            {post.musicVideoId && !isLocked && (
               <button 
                 onClick={handleMuteToggle}
                 className="text-muted-foreground hover:text-white transition-colors px-1 h-8 w-8 flex items-center justify-center rounded-full hover:bg-white/5"
-                title={globalMute ? "Unmute Audio" : "Mute Audio"}
+                aria-label={audioStatus === "unavailable" && isActive ? "Retry audio" : globalMute ? "Unmute audio" : "Mute audio"}
+                title={audioStatus === "unavailable" && isActive ? "Audio unavailable. Tap to retry." : globalMute ? "Unmute audio" : "Mute audio"}
               >
                 {globalMute ? <VolumeX size={16} /> : <Volume2 size={16} />}
               </button>
@@ -429,12 +380,12 @@ const PostCard = ({
                   ref={textContentRef}
                   className={`whitespace-pre-line break-words text-base leading-relaxed text-foreground ${
                     post.textLayout === 'quote' ? 'text-lg italic' : ''
-                  } ${isTextOnly && isTooLong && !isExpanded ? 'line-clamp-4' : ''}`}
+                  } ${isTooLong && !isExpanded ? (isTextOnly ? 'line-clamp-4' : 'line-clamp-3') : ''}`}
                 >
                   <SmartText text={post.content} />
                 </div>
 
-                {isTextOnly && isTooLong && (
+                {isTooLong && (
                   <button
                     type="button"
                     onClick={(e) => {
@@ -444,14 +395,14 @@ const PostCard = ({
                       }
                       const next = !isExpanded;
                       setIsExpanded(next);
-                      (window as any).reportActivity?.(
+                      reportActivity(
                         'click',
                         `Post text ${next ? 'expanded (see more...)' : 'collapsed (see less...)'}`,
                         post.content?.substring(0, 40)
                       );
                     }}
                     aria-expanded={isExpanded}
-                    className="mt-2 min-h-11 text-sm font-medium text-red-500 hover:underline"
+                    className="feed-expand mt-2 min-h-11 text-sm font-medium text-red-500 hover:underline"
                   >
                     {isExpanded ? "Show less" : "Read more"}
                   </button>
@@ -480,7 +431,7 @@ const PostCard = ({
                 loop 
                 playsInline 
                 muted 
-                autoPlay 
+                autoPlay={isActive && expandedMediaIndex === null}
                 controls 
                 className={`w-full bg-black object-contain ${mediaHeight}`}
               />
@@ -511,7 +462,7 @@ const PostCard = ({
                         onClick={(event) => openFullscreen(event, item.url)}
                       />
                     ) : (
-                      <div className="w-full relative">
+                      <div className="h-full w-full relative">
                          {item.url.includes('youtube.com') || item.url.includes('youtu.be') ? (
                            <div className="relative h-full w-full cursor-pointer" onClick={(e) => { e.stopPropagation(); openFullscreen(e, item.url); }}>
                              <img src={getYTThumbnail(item.url) || ""} className="h-full w-full object-contain" />
@@ -530,7 +481,7 @@ const PostCard = ({
                              loop 
                              playsInline 
                              muted 
-                             autoPlay={i === activeIndex && expandedMediaIndex === null}
+                             autoPlay={isActive && i === activeIndex && expandedMediaIndex === null}
                              controls
                              className="h-full w-full bg-black object-contain"
                            />
@@ -583,7 +534,7 @@ const PostCard = ({
               className="block group/link overflow-hidden rounded-md border border-border bg-card hover:border-primary transition-colors"
             >
               {post.linkPreview.image && (
-                <div className="aspect-[1.91/1] w-full overflow-hidden border-b border-white/5 bg-black">
+                <div data-feed-ratio={1 / 1.91} className="feed-fit-media aspect-[1.91/1] w-full overflow-hidden border-b border-white/5 bg-black">
                   <img src={post.linkPreview.image} alt="" className="w-full h-full object-cover transition-transform duration-700 group-hover/link:scale-105" />
                 </div>
               )}
@@ -603,7 +554,8 @@ const PostCard = ({
             {post.caption && (
               <div className="pb-3">
                 <div className="bg-white/[0.03] border border-white/[0.05] rounded-xl p-3.5 relative">
-                   <p className="text-white/80 text-[13px]">{post.caption}</p>
+                   <p className={`text-white/80 text-[13px] ${longCaption && !captionExpanded ? "line-clamp-2" : ""}`}>{post.caption}</p>
+                   {longCaption && <button type="button" aria-expanded={captionExpanded} className="feed-expand min-h-11 text-sm text-red-500" onClick={() => setCaptionExpanded(value => !value)}>{captionExpanded ? "Show less caption" : "Read caption"}</button>}
                 </div>
               </div>
             )}
@@ -624,7 +576,7 @@ const PostCard = ({
               {!!post.readTime && <span>{post.readTime} min read</span>}
             </div>
             {post.articleTitle && (
-              <h2 className="mt-2 break-words font-poppins text-2xl font-semibold leading-tight tracking-tight text-foreground group-hover/article:underline sm:text-4xl">
+              <h2 className="mt-2 line-clamp-3 break-words font-poppins text-2xl font-semibold leading-tight tracking-tight text-foreground group-hover/article:underline sm:text-4xl">
                 {post.articleTitle}
               </h2>
             )}
@@ -635,7 +587,7 @@ const PostCard = ({
                   src={post.articleCover}
                   alt=""
                   loading="lazy"
-                  className="aspect-[2/1] w-full rounded-md object-contain"
+                  data-feed-ratio="0.5" className="feed-fit-media aspect-[2/1] w-full rounded-md object-contain"
                 />
               )}
               <div className={post.articleCover ? "min-w-0 sm:order-first" : "min-w-0"}>
@@ -662,7 +614,7 @@ const PostCard = ({
 
         {/* Tags */}
         {post.tags?.length ? (
-          <div className="flex flex-wrap gap-x-3 gap-y-1 pb-2">
+          <div className="flex gap-3 overflow-x-auto whitespace-nowrap pb-2 [scrollbar-width:none]">
             {post.tags.map((t, i) => <span key={`${t}-${i}`} className="text-sm text-muted-foreground">#{t}</span>)}
           </div>
         ) : null}
@@ -671,7 +623,7 @@ const PostCard = ({
         )}
 
         {!isLocked && (
-          <div className="-mx-2 flex flex-wrap items-center gap-x-2 sm:gap-x-4">
+          <div className="feed-actions -mx-2 flex shrink-0 items-center gap-x-2 sm:gap-x-4">
             <button onClick={() => handleReact("like")} className={postAction} aria-label={`Like post (${totalReacts} reactions)`}>
               <Heart size={16} aria-hidden="true" className={hasLiked ? "fill-current text-red-500" : ""} />
               {formatCount(totalReacts)}
@@ -717,11 +669,19 @@ const Feed = () => {
   const [loadFailed, setLoadFailed] = useState(false);
   const [alertMessage, setAlertMessage] = useState<string | null>(null);
   const [globalMute, setGlobalMute] = useState(true);
-  const [musicData, setMusicData] = useState<MusicData | null>(null);
-  const [isMusicReady, setIsMusicReady] = useState(false);
-  const [ytPlayer, setYtPlayer] = useState<any>(null);
-  const [isIOS, setIsIOS] = useState(false);
   const [settings, setSettings] = useState<AdminSettings | null>(null);
+  const mainRef = useRef<HTMLElement>(null);
+  const scrollRef = useRef<HTMLElement>(null);
+  useFeedViewport(mainRef);
+  const activePostId = useActiveFeedPost(scrollRef, posts.map(post => post.id).join(":"));
+  const activePost = posts.find(post => post.id === activePostId);
+  const musicData = useMemo(() => activePost?.musicVideoId && !activePost.locked && (!activePost.membersOnly || user)
+    ? { id: activePost.id, videoId: activePost.musicVideoId, startTime: activePost.musicStartTime || 0, endTime: activePost.musicEndTime || undefined }
+    : null, [activePost, user]);
+  const audio = usePostAudio(musicData, globalMute);
+  const ytPlayer = audio.player;
+  const playerOptions = useMemo(() => ({ width: "200", height: "200", playerVars: { autoplay: 0, mute: 1, origin: window.location.origin, controls: 0, rel: 0 } }), []);
+
 
   useEffect(() => {
     const siteName = "Sujan Gautam | Sujan1919";
@@ -781,7 +741,6 @@ const Feed = () => {
     // Detect iOS
     const isIOSDevice = /iPad|iPhone|iPod/.test(navigator.userAgent) || 
                         (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    setIsIOS(isIOSDevice);
     setGlobalMute(isIOSDevice);
     settingsDB.get().then(setSettings);
   }, []);
@@ -791,19 +750,18 @@ const Feed = () => {
     let active = true;
     setLoading(true);
     setPosts([]);
-    setMusicData(null);
 
     Promise.all([
       feedAPI.getPosts(),
       axios.get(`${API_BASE}/collection/blog_posts`).catch(() => null)
     ]).then(([feedData, blogRes]) => {
       if (!active) return;
-      const blogData = blogRes?.data || [];
+      const blogData: BlogArticle[] = Array.isArray(blogRes?.data) ? blogRes.data : [];
       
       // Map BlogPosts to FeedPost structure
       const mappedBlogs: FeedPost[] = blogData
-        .filter((b: any) => b.status === "Published")
-        .map((b: any) => ({
+        .filter((b) => b.status === "Published")
+        .map((b) => ({
           id: b.id || b._id,
           content: (() => {
             const excerpt = b.excerpt?.trim();
@@ -824,8 +782,9 @@ const Feed = () => {
           createdAt: b.createdAt,
           updatedAt: b.updatedAt,
           pinned: b.pinned || false,
-          reactions: b.reactions || { heart: 0, fire: 0, like: 0, insightful: 0 },
+          reactions: b.reactions || { heart: 0, fire: 0, like: 0, wow: 0, sad: 0 },
           views: b.views || 0,
+          shares: b.shares || 0,
           comments: b.comments || [],
           category: b.categoryName || "Article",
           membersOnly: b.membersOnly,
@@ -859,42 +818,6 @@ const Feed = () => {
     }
   }, [loading]);
 
-  // Handle global volume sync
-  useEffect(() => {
-    if (ytPlayer && typeof ytPlayer.mute === 'function') {
-      try {
-        if (globalMute) ytPlayer.mute();
-        else ytPlayer.unMute();
-      } catch (err) { }
-    }
-  }, [globalMute, ytPlayer]);
-
-  // Force play when video changes
-  useEffect(() => {
-    setIsMusicReady(false); // Reset when track changes
-    if (ytPlayer && musicData) {
-      try {
-        // Only call if iframe is still in DOM
-        if (ytPlayer.getIframe()) {
-          ytPlayer.loadVideoById({
-            videoId: musicData.videoId,
-            startSeconds: musicData.startTime,
-            endSeconds: musicData.endTime
-          });
-          ytPlayer.playVideo();
-        }
-      } catch (e) {
-        console.warn("YT loadVideoById failed:", e);
-      }
-    } else if (ytPlayer) {
-      try {
-        if (ytPlayer.getIframe()) {
-          ytPlayer.stopVideo();
-        }
-      } catch (e) { }
-    }
-  }, [musicData?.videoId, ytPlayer]);
-
   const [firstPost, ...remainingPosts] = posts;
   const renderPost = (post: FeedPost, first = false) => (
     <article id={`post-${post.id}`} {...(!post.locked && (!post.membersOnly || user) ? contentTracking(post.type === "article" ? "article" : "post", post.id, post.articleTitle, post.createdAt) : {})} className="mx-auto w-full min-w-0 max-w-2xl px-3 sm:px-8">
@@ -904,13 +827,11 @@ const Feed = () => {
           showAlert={setAlertMessage}
           globalMute={globalMute}
           setGlobalMute={setGlobalMute}
-          setMusicData={setMusicData}
-          playingMusicId={musicData?.id || null}
-          isIOS={isIOS}
-          firstPost={first}
+          isActive={activePostId === post.id}
+          audioStatus={activePostId === post.id ? audio.status : "idle"}
+          retryAudio={audio.retry}
           settings={settings}
           ytPlayer={ytPlayer}
-          isMusicReady={isMusicReady}
         />
       </div>
     </article>
@@ -923,7 +844,7 @@ const Feed = () => {
         description="Notes on software, design, and recent projects by Sujan Gautam."
         url="https://www.sujan1919.com.np/feed/"
       />
-    <main className="flex h-dvh flex-col pb-[calc(3.5rem_+_env(safe-area-inset-bottom,0px))] font-inter text-foreground sm:pb-[calc(3.25rem_+_env(safe-area-inset-bottom,0px))]">
+    <main ref={mainRef} className="feed-screen flex flex-col pb-[calc(3.5rem_+_env(safe-area-inset-bottom,0px))] font-inter text-foreground sm:pb-[calc(3.25rem_+_env(safe-area-inset-bottom,0px))]">
       {/* System Alert Popup */}
       {alertMessage && createPortal(
         <div className="fixed inset-0 z-[999999] flex items-center justify-center bg-black/60 backdrop-blur-sm animate-in fade-in duration-200" onClick={() => setAlertMessage(null)}>
@@ -941,12 +862,13 @@ const Feed = () => {
       )}
 
       <section
+        ref={scrollRef}
         aria-labelledby="feed-heading"
         aria-busy={loading}
         tabIndex={0}
-        className="relative min-h-0 flex-1 [container-type:size] overflow-y-auto overscroll-y-contain [scrollbar-width:none] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [@media(pointer:coarse)]:snap-y [@media(pointer:coarse)]:snap-mandatory"
+        className="feed-scroll relative min-h-0 flex-1 [container-type:size] overflow-y-auto overscroll-y-contain [scrollbar-width:none] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [@media(pointer:coarse)]:snap-y [@media(pointer:coarse)]:snap-mandatory"
       >
-        <div className="snap-start snap-always [@media(pointer:coarse)]:min-h-full">
+        <div data-feed-page data-feed-post-id={firstPost?.id} className="feed-page">
           <header className="mx-auto w-full max-w-2xl border-b border-border px-3 font-poppins sm:px-8">
             <h1 id="feed-heading" className="sr-only">Feed</h1>
             <StoriesSection showLabel={false} compact />
@@ -977,38 +899,16 @@ const Feed = () => {
           )}
         </div>
         {remainingPosts.map((post) => (
-          <div key={post.id} className="snap-start snap-always [@media(pointer:coarse)]:min-h-full">
+          <div key={post.id} data-feed-page data-feed-post-id={post.id} className="feed-page">
             {renderPost(post)}
           </div>
         ))}
       </section>
 
-      {/* Global Shared YouTube Player (Fast Audio Switching) */}
-      <div className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 opacity-0 pointer-events-none z-[-1]">
-        <YouTube 
-          videoId="" // Video loaded dynamically via ytPlayer.loadVideoById
-          opts={{ 
-            playerVars: { 
-              autoplay: 1, 
-              mute: globalMute ? 1 : 0,
-              origin: window.location.origin,
-              controls: 0,
-              rel: 0
-            } 
-          }}
-          onReady={(e) => setYtPlayer(e.target)}
-          onStateChange={(e) => {
-             // 1=playing, 2=paused, 3=buffering, 5=cued
-             if (e.data === 1 || e.data === 2 || e.data === 3 || e.data === 5) {
-                setIsMusicReady(true);
-             } else {
-                setIsMusicReady(false);
-             }
-          }}
-          onEnd={() => { setMusicData(null); setIsMusicReady(false); }}
-          onError={() => { setMusicData(null); setIsMusicReady(false); }}
-        />
-      </div>
+      {/* Keep the shared player outside feed layout; failed audio never removes the active post. */}
+      {posts.some(post => post.musicVideoId && !post.locked && (!post.membersOnly || user)) && <div className="feed-audio-player" aria-hidden="true">
+        <YouTube videoId="" opts={playerOptions} onReady={audio.onReady} onStateChange={audio.onStateChange} onEnd={audio.onEnd} onError={audio.onError} />
+      </div>}
     </main>
     </>
   );
