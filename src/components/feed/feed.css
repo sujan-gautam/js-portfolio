@@ -1,0 +1,15 @@
+.feed-screen { height: var(--feed-viewport-height, 100dvh); overflow: hidden; }
+.feed-scroll { overflow-anchor: none; }
+.feed-page { display: flex; flex-direction: column; }
+.feed-post { width: 100%; min-width: 0; }
+.feed-post-audio { min-height: 1rem; }
+.feed-audio-player { position: fixed; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
+@media (pointer: coarse) {
+  .feed-page { min-height: 100%; scroll-snap-align: start; scroll-snap-stop: always; }
+  .feed-page > header { flex: none; }
+  .feed-page > article { display: flex; flex: 1; flex-direction: column; justify-content: center; }
+  .feed-post .feed-fit-media { height: var(--feed-media-height, min(125vw, 60svh)); }
+  .feed-actions { position: sticky; bottom: 0; z-index: 5; background: #050505; box-shadow: 0 -6px 12px #050505; }
+  .feed-expand { scroll-margin-block: 16px 64px; }
+  .feed-scroll:has(.feed-post[data-post-active="true"][data-expanded="true"]) { scroll-snap-type: y proximity; }
+}
