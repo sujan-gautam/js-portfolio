@@ -20,7 +20,7 @@ export function LayoutControls({ settings, update }: { settings: Settings; updat
   </div>;
 }
 
-export function MediaControls({ selected, settings, update, updateItem, onMove, onRemove, first, last }: { selected?: MediaItem; settings: Settings; update: UpdateSettings; updateItem: (changes: Partial<MediaItem>) => void; onMove: (direction: number) => void; onRemove: () => void; first: boolean; last: boolean }) {
+export function MediaControls({ selected, settings, update, updateItem, onMove, onRemove, first, last, autoFrameControl = true }: { selected?: MediaItem; settings: Settings; update: UpdateSettings; updateItem: (changes: Partial<MediaItem>) => void; onMove: (direction: number) => void; onRemove: () => void; first: boolean; last: boolean; autoFrameControl?: boolean }) {
   if (!selected) return null;
   return <div className="tryout-controls">
     <div className="tryout-row"><p className="tryout-note" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{selected.file.name}</p><button type="button" aria-label="Reset crop" className="tryout-icon" style={{ flex: "none" }} onClick={() => updateItem({ zoom: 1, x: 50, y: 50, fit: "cover" })}><RotateCcw size={15} /></button></div>
@@ -28,7 +28,7 @@ export function MediaControls({ selected, settings, update, updateItem, onMove, 
     <p className="tryout-note">Drag the photo to position it. Pinch or scroll to zoom.</p>
     <div className="tryout-row">{[["Top", 0], ["Center", 50], ["Bottom", 100]].map(([label, y]) => <button type="button" key={label} className="tryout-button" aria-label={`Show ${String(label).toLowerCase()} of photo`} aria-pressed={selected.y === y} onClick={() => updateItem({ y: Number(y) })}>{label}</button>)}</div>
     <Range label="Zoom" min={100} max={500} suffix="%" value={Math.round(selected.zoom * 100)} onChange={zoom => updateItem({ zoom: zoom / 100 })} />
-    <details className="tryout-details"><summary>Fine position</summary><div className="tryout-controls"><Range label="Horizontal position" value={selected.x} onChange={x => updateItem({ x })} /><Range label="Vertical position" value={selected.y} onChange={y => updateItem({ y })} /><CheckField label={selected.manualCrop ? "Auto frame other photos" : "Auto frame"} checked={settings.autoFrame} onChange={autoFrame => update({ autoFrame })} /></div></details>
+    <details className="tryout-details"><summary>Fine position</summary><div className="tryout-controls"><Range label="Horizontal position" value={selected.x} onChange={x => updateItem({ x })} /><Range label="Vertical position" value={selected.y} onChange={y => updateItem({ y })} />{autoFrameControl && <CheckField label={selected.manualCrop ? "Auto frame other photos" : "Auto frame"} checked={settings.autoFrame} onChange={autoFrame => update({ autoFrame })} />}</div></details>
     <div className="tryout-row"><button type="button" aria-label="Move selected media earlier" className="tryout-button" disabled={first} onClick={() => onMove(-1)}><ChevronLeft size={14} />Earlier</button><button type="button" aria-label="Move selected media later" className="tryout-button" disabled={last} onClick={() => onMove(1)}>Later<ChevronRight size={14} /></button><button type="button" aria-label="Remove selected media" className="tryout-button" onClick={onRemove}><Trash2 size={14} /></button></div>
   </div>;
 }

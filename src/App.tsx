@@ -101,6 +101,7 @@ const Portfolio = lazy(() => import("./pages/Portfolio"));
 const Contact = lazy(() => import("./pages/Contact"));
 const FeedPostPage = lazy(() => import("./pages/PostPage").then((module) => ({ default: module.FeedPostPage })));
 const Tryout = lazy(() => import("./pages/Tryout"));
+const YearRecap = lazy(() => import("./pages/YearRecap"));
 const BottomNav = lazy(() => import("@/components/BottomNav"));
 
 function LegacyFeedRoute() {
@@ -123,6 +124,7 @@ const App = () => (
           <PublicAnalytics />
           <Routes>
             <Route path="/tryout/" element={<Suspense fallback={<div className="p-8 text-center">Loading Tryout…</div>}><Tryout /></Suspense>} />
+            <Route path="/tryout/recap/" element={<Suspense fallback={<div className="p-8 text-center">Loading Year Recap…</div>}><YearRecap /></Suspense>} />
             {/* ── Public ────────────────────────────────── */}
             <Route path="/" element={<VersionedPage page="home" v1={<LegacyHome />} v2={<Index />} />} />
             <Route path="/about/" element={<VersionedPage page="about" v1={<LegacyAbout />} v2={<About />} />} />

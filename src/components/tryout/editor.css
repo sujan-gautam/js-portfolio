@@ -49,6 +49,10 @@
 .tryout-tool:hover { color: white; }
 .tryout-tool[aria-pressed=true] { color: #fafafa; background: #ffffff09; }
 .tryout-tool[aria-pressed=true]::after { content: ""; width: 12px; height: 2px; background: #e2494f; border-radius: 3px; position: absolute; margin-top: 56px; }
+@media (max-width: 639px) {
+  .tryout-toolbar { gap: 2px; padding-left: 6px; padding-right: 6px; }
+  .tryout-toolbar .tryout-tool { flex: 1; min-width: 0; max-width: 70px; padding-left: 3px; padding-right: 3px; }
+}
 .tryout-tray { flex: none; min-width: 0; border-top: 1px solid var(--tryout-line); background: #101012; }
 .tryout-tray-inner { width: 100%; max-width: 1000px; margin: 0 auto; padding: 8px 14px 10px; }
 .tryout-tray-header { display: flex; align-items: center; gap: 10px; min-height: 32px; margin-bottom: 4px; }

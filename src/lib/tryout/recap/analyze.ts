@@ -1,0 +1,106 @@
+import { loadSources, releaseSources } from "../renderer";
+import { seekVideoFrame } from "../scene";
+import { detectSubject, stopSubjectEngine } from "../subject";
+import { classifyMoment, stopRecapClassifier } from "./classify";
+import { recapCategory } from "../../../../shared/tryout/recap.js";
+import { releaseMoments, type RecapMoment } from "./model";
+import type { MediaItem } from "../model";
+import { filenameDate, calendarDay } from "./metadata";
+
+const bounded = (value: number) => Math.max(0, Math.min(1, value));
+async function captureDate(item: MediaItem): Promise<{ capturedAt?: string; dateSource?: string }> {
+  try {
+    let date: Date;
+    if (item.kind === "image") {
+      const { parse } = await import("exifr");
+      const tags = await parse(item.file, ["DateTimeOriginal", "CreateDate"]);
+      date = tags?.DateTimeOriginal || tags?.CreateDate;
+    } else {
+      const { Input, BlobSource, ALL_FORMATS } = await import("mediabunny");
+      const input = new Input({ source: new BlobSource(item.file), formats: ALL_FORMATS });
+      try { const tags = await input.getMetadataTags(); date = tags.date || tags.creationTime; } finally { input.dispose(); }
+    }
+    if (date instanceof Date && Number.isFinite(date.getTime()) && date.getFullYear() >= (item.kind === "image" ? 1900 : 1970) && date.getFullYear() <= 2200) return { capturedAt: calendarDay(date, item.kind === "image"), dateSource: "metadata" };
+  } catch { /* Missing or malformed metadata keeps the moment undated. */ }
+  const date = filenameDate(item.file.name);
+  return date ? { capturedAt: date, dateSource: "filename" } : {};
+}
+
+export function inspectPixels(pixels: Uint8ClampedArray, width: number, height: number) {
+  const gray = new Float32Array(width * height), color = [0, 0, 0];
+  let sum = 0, extremes = 0, edges = 0, focusX = 0, focusY = 0, weight = 0;
+  for (let i = 0; i < gray.length; i++) {
+    const value = (pixels[i * 4] * .2126 + pixels[i * 4 + 1] * .7152 + pixels[i * 4 + 2] * .0722) / 255;
+    gray[i] = value; sum += value; if (value < .025 || value > .975) extremes++;
+    for (let c = 0; c < 3; c++) color[c] += pixels[i * 4 + c] / gray.length;
+  }
+  for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) {
+    const i = y * width + x, edge = Math.abs(gray[i - 1] - gray[i + 1]) + Math.abs(gray[i - width] - gray[i + width]);
+    edges += edge; const w = edge * (1 - Math.abs(x / width - .5)) * (1 - Math.abs(y / height - .5));
+    focusX += x / width * w; focusY += y / height * w; weight += w;
+  }
+  let hash = "", nibble = 0;
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+    const row = Math.min(height - 1, Math.floor((y + .5) / 8 * height));
+    const a = gray[row * width + Math.min(width - 1, Math.floor(x / 9 * width))], b = gray[row * width + Math.min(width - 1, Math.floor((x + 1) / 9 * width))];
+    nibble = nibble * 2 + Number(a > b); if ((y * 8 + x) % 4 === 3) { hash += nibble.toString(16); nibble = 0; }
+  }
+  const exposure = 1 - Math.min(1, Math.abs(sum / gray.length - .48) / .48);
+  return { hash, color, quality: bounded(.45 * exposure + .35 * Math.min(1, edges / gray.length * 12) + .2 * (1 - extremes / gray.length)), focusX: weight ? Math.max(.18, Math.min(.82, focusX / weight)) : .5, focusY: weight ? Math.max(.18, Math.min(.82, focusY / weight)) : .5 };
+}
+
+export async function analyzeRecap(items: MediaItem[], ai: boolean, signal: AbortSignal, progress: (done: number, total: number, stage: string) => void) {
+  const moments: RecapMoment[] = [], failures: { name: string; message: string }[] = [];
+  try {
+    for (let index = 0; index < items.length; index++) {
+      signal.throwIfAborted(); const item = items[index];
+      progress(index, items.length, "Reading moments");
+      let sources: Awaited<ReturnType<typeof loadSources>>;
+      try { sources = await loadSources([item], signal); }
+      catch (error) { if (signal.aborted) throw error; failures.push({ name: item.file.name, message: error instanceof Error ? error.message : "Couldn't open this file." }); continue; }
+      try {
+        const source = sources[0], node = source.node;
+        const duration = node instanceof HTMLVideoElement && Number.isFinite(node.duration) ? node.duration : 0;
+        const sample = document.createElement("canvas"), scale = Math.min(1, 512 / Math.max(source.width, source.height));
+        sample.width = Math.max(9, Math.round(source.width * scale)); sample.height = Math.max(8, Math.round(source.height * scale));
+        const ctx = sample.getContext("2d", { willReadFrequently: true })!;
+        let best = -1, stamp = 0;
+        const measure = () => { ctx.fillStyle = "#e5e0d8"; ctx.fillRect(0, 0, sample.width, sample.height); ctx.drawImage(node, 0, 0, sample.width, sample.height); return inspectPixels(ctx.getImageData(0, 0, sample.width, sample.height).data, sample.width, sample.height); };
+        if (node instanceof HTMLVideoElement && duration > 0) {
+          node.pause();
+          for (const fraction of [.15, .5, .8]) {
+            await seekVideoFrame(node, Math.min(duration - .03, Math.max(0, duration * fraction)), signal);
+            const quality = measure().quality; if (quality > best) { best = quality; stamp = node.currentTime; }
+          }
+          await seekVideoFrame(node, stamp, signal);
+        }
+        const analysis = measure(); let labels: string[] = [], personCoverage = 0;
+        if (ai) {
+          progress(index, items.length, "Finding scenes & subjects");
+          labels = (await classifyMoment(sample, signal)).filter(label => label.score > .025).map(label => label.label);
+          const matte = await detectSubject(node, signal); personCoverage = matte.found ? matte.coverage : 0;
+          if (matte.found) {
+            const mask = matte.canvas.getContext("2d")!.getImageData(0, 0, matte.canvas.width, matte.canvas.height).data;
+            let x = 0, y = 0, count = 0;
+            for (let i = 0; i < mask.length / 4; i++) if (mask[i * 4 + 3] > 180) { x += (i % matte.canvas.width) / matte.canvas.width; y += Math.floor(i / matte.canvas.width) / matte.canvas.height; count++; }
+            if (count) { analysis.focusX = Math.max(.1, Math.min(.9, x / count)); analysis.focusY = Math.max(.1, Math.min(.9, y / count)); }
+          }
+          matte.canvas.width = matte.canvas.height = 0;
+        }
+        ctx.clearRect(0, 0, sample.width, sample.height); ctx.drawImage(node, 0, 0, sample.width, sample.height);
+        const blob = await new Promise<Blob>((resolve, reject) => sample.toBlob(value => value ? resolve(value) : reject(new Error("Couldn't prepare this moment.")), "image/png"));
+        signal.throwIfAborted();
+        const thumbnailUrl = URL.createObjectURL(blob), thumbnail = new Image(); thumbnail.src = thumbnailUrl;
+        try { await thumbnail.decode(); } catch (error) { URL.revokeObjectURL(thumbnailUrl); throw error; }
+        const date = await captureDate(item);
+        if (signal.aborted) { URL.revokeObjectURL(thumbnailUrl); thumbnail.src = ""; signal.throwIfAborted(); }
+        moments.push({ item, thumbnail, thumbnailUrl, clipStart: Math.max(0, stamp - .6), duration, caption: "", ai, descriptor: { id: item.id, kind: item.kind, width: source.width, height: source.height, duration, ...analysis, ...date, personCoverage, labels, category: recapCategory(labels, personCoverage) } });
+        sample.width = sample.height = 0;
+        progress(index + 1, items.length, "Organizing the edit");
+        await new Promise(resolve => setTimeout(resolve, 0));
+      } finally { releaseSources(sources); }
+    }
+    return { moments, failures };
+  } catch (error) { releaseMoments(moments); throw error; }
+  finally { stopRecapClassifier(); stopSubjectEngine(); }
+}

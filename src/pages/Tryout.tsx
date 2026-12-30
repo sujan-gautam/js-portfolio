@@ -2,7 +2,7 @@ import "@fontsource/caveat/latin-600.css";
 import "@/components/tryout/editor.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowDownToLine, ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Columns2, Crop, ImagePlus, Images, LayoutGrid, Loader2, Pause, Play, Plus, SlidersHorizontal, SunMedium, Type, Video, X } from "lucide-react";
+import { ArrowDownToLine, ArrowLeft, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Columns2, Crop, ImagePlus, Images, LayoutGrid, Loader2, Pause, Play, Plus, SlidersHorizontal, SunMedium, Type, Video, X } from "lucide-react";
 import { usesSubjectCutout, fileKind, formats, initialSettings, outputSize, makePages, pageSize, type MediaItem, type Settings, type MediaCrop } from "@/lib/tryout/model";
 import { drawPage, loadSources, prepareSubjects, releaseSources, type Source } from "@/lib/tryout/renderer";
 import { exportPages, exportVariants, videoExportType } from "@/lib/tryout/export";
@@ -19,6 +19,7 @@ import { createFilter } from "../../shared/tryout/filters.js";
 import { mediaFrames, resolveCrop, setMediaCrop, type MediaFrame } from "@/lib/tryout/crop";
 import { useMediaGestures } from "@/components/tryout/useMediaGestures";
 import SEO from "@/components/SEO";
+import { takeRecapMedia, transferRecapMedia } from "@/lib/tryout/recap/model";
 
 type Tool = "media" | "layout" | "look" | "light" | "text";
 type Inspector = "media" | "layout" | "filters" | "light" | "text" | "export";
@@ -228,16 +229,16 @@ export default function Tryout() {
     if (activeFrame) changeCrop(activeFrame, { ...readCrop(activeFrame), ...changes });
     else { const next = itemsRef.current.map(item => item.id === selected.id ? { ...item, ...changes, manualCrop: true } : item); itemsRef.current = next; setItems(next); }
   };
-  const addFiles = (selection: FileList | null) => {
+  const addFiles = (selection: FileList | File[] | null, incoming: MediaItem[] = []) => {
     if (!selection || busy || generating) return;
     const added: MediaItem[] = [];
     let skipped = 0;
-    for (const file of Array.from(selection)) {
+    for (const [index, file] of Array.from(selection).entries()) {
       const kind = fileKind(file);
       if (!kind) { skipped++; continue; }
       const url = URL.createObjectURL(file);
       urls.current.add(url);
-      added.push({ id: crypto.randomUUID(), file, url, kind, fit: "cover", zoom: 1, x: 50, y: 50 });
+      added.push({ ...incoming[index], id: crypto.randomUUID(), file, url, kind, fit: incoming[index]?.fit || "cover", zoom: incoming[index]?.zoom || 1, x: incoming[index]?.x ?? 50, y: incoming[index]?.y ?? 50 });
     }
     if (added.length) {
       setPage(Math.floor(items.length / pageSize(settings.layout, settings.composition)));
@@ -247,6 +248,11 @@ export default function Tryout() {
     }
     if (skipped) setNotice(`${skipped} file${skipped === 1 ? " was" : "s were"} skipped. Choose photos or videos.`);
   };
+  useEffect(() => {
+    const incoming = takeRecapMedia(); if (incoming.length) addFiles(incoming.map(item => item.file), incoming);
+    // A one-time handoff rebuilds this editor's own object URLs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const removeItem = (item: MediaItem) => {
     setItems(values => values.filter(value => value.id !== item.id));
     URL.revokeObjectURL(item.url);
@@ -387,7 +393,7 @@ export default function Tryout() {
         {panel === "media" && <div className="tryout-tray-inner"><div className="tryout-tray-header"><span className="tryout-tray-title">{items.length} {items.length === 1 ? "file" : "files"}</span><span className="tryout-spacer" /><button type="button" aria-label="Crop and arrange media" className="tryout-small-button" disabled={!selected} onClick={() => setInspector("media")}><Crop size={13} />Crop & order</button></div><div className="tryout-strip" aria-label="Your media"><button type="button" className="tryout-media-item tryout-media-add" onClick={() => files.current?.click()}><Plus size={20} /><span style={{ position: "static", background: "none", padding: 0 }}>Add</span></button>{items.map((item, index) => <button type="button" key={item.id} className="tryout-media-item" title={item.file.name} aria-label={`Select ${item.file.name}`} aria-pressed={selected?.id === item.id} onClick={() => { setSelectedId(item.id); setSelectedFrameId(""); setPage(Math.floor(index / pageSize(settings.layout, settings.composition))); }}>{item.kind === "image" ? <img src={item.url} alt="" loading="lazy" /> : <Video size={21} />}<span>{index + 1}</span></button>)}</div></div>}
       </fieldset>}
 
-      <nav className="tryout-toolbar" aria-label="Editing tools">{tools.map(tool => <button type="button" id={`tryout-tool-${tool.id}`} key={tool.id} className="tryout-tool" aria-pressed={panel === tool.id} disabled={locked || (!hasItems && tool.id !== "media")} onClick={() => !hasItems && tool.id === "media" ? files.current?.click() : changeTool(tool.id)}><tool.icon size={21} /><span>{tool.label}</span></button>)}</nav>
+      <nav className="tryout-toolbar" aria-label="Editing tools">{tools.map(tool => <button type="button" id={`tryout-tool-${tool.id}`} key={tool.id} className="tryout-tool" aria-pressed={panel === tool.id} disabled={locked || (!hasItems && tool.id !== "media")} onClick={() => !hasItems && tool.id === "media" ? files.current?.click() : changeTool(tool.id)}><tool.icon size={21} /><span>{tool.label}</span></button>)}<Link to="/tryout/recap/" className="tryout-tool" aria-label="Year recap" aria-disabled={locked} onClick={event => { if (locked) event.preventDefault(); else transferRecapMedia(items); }}><CalendarDays size={21} /><span>Recap</span></Link></nav>
 
       {notice && <div role="status" className="tryout-notice"><span>{notice}</span><button type="button" className="tryout-icon" aria-label="Dismiss message" onClick={() => setNotice("")}><X size={14} /></button></div>}
       {(busy || generating) && <div role="status" className="tryout-progress"><div><Loader2 size={16} className="animate-spin" /><span>{generating ? generationMessage : `Creating download · ${progress}%`}</span><button type="button" className="tryout-small-button" onClick={() => { if (busy) exportController.current?.abort(); else { generationController.current?.abort(); stopDepthEngine(); stopSubjectEngine(); } }}>Cancel</button></div>{busy && <progress value={progress} max={100} aria-label="Export progress" />}</div>}
