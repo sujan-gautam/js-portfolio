@@ -28,14 +28,15 @@ function fallbackEngine() {
   return fallback;
 }
 
-function fallbackAnalysis(node: HTMLImageElement | HTMLVideoElement, signal: AbortSignal): Promise<Reply> {
+type SubjectInput = HTMLImageElement | HTMLVideoElement | HTMLCanvasElement;
+const inputSize = (node: SubjectInput) => node instanceof HTMLVideoElement ? { width: node.videoWidth, height: node.videoHeight } : node instanceof HTMLImageElement ? { width: node.naturalWidth, height: node.naturalHeight } : { width: node.width, height: node.height };
+function fallbackAnalysis(node: SubjectInput, signal: AbortSignal): Promise<Reply> {
   const run = async () => {
     const engine = await fallbackEngine();
     // Yield between files so controls can paint on browsers without worker GL.
     await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
     signal.throwIfAborted();
-    const width = node instanceof HTMLVideoElement ? node.videoWidth : node.naturalWidth;
-    const height = node instanceof HTMLVideoElement ? node.videoHeight : node.naturalHeight;
+    const { width, height } = inputSize(node);
     const input = document.createElement("canvas");
     const scale = Math.min(1, 384 / Math.max(width, height));
     input.width = Math.max(1, Math.round(width * scale)); input.height = Math.max(1, Math.round(height * scale));
@@ -77,11 +78,10 @@ export function stopSubjectEngine(error: Error = new DOMException("Cancelled", "
   pending.clear();
 }
 
-async function workerAnalysis(node: HTMLImageElement | HTMLVideoElement, signal: AbortSignal): Promise<Reply> {
+async function workerAnalysis(node: SubjectInput, signal: AbortSignal): Promise<Reply> {
   signal.throwIfAborted();
   const engine = runtime();
-  const width = node instanceof HTMLVideoElement ? node.videoWidth : node.naturalWidth;
-  const height = node instanceof HTMLVideoElement ? node.videoHeight : node.naturalHeight;
+  const { width, height } = inputSize(node);
   const scale = Math.min(1, 384 / Math.max(width, height));
   const bitmap = await createImageBitmap(node, { resizeWidth: Math.max(1, Math.round(width * scale)), resizeHeight: Math.max(1, Math.round(height * scale)), resizeQuality: "low" });
   if (signal.aborted) { bitmap.close(); signal.throwIfAborted(); }
@@ -97,7 +97,7 @@ async function workerAnalysis(node: HTMLImageElement | HTMLVideoElement, signal:
   });
 }
 
-export async function detectSubject(node: HTMLImageElement | HTMLVideoElement, signal: AbortSignal): Promise<SubjectMask> {
+export async function detectSubject(node: SubjectInput, signal: AbortSignal): Promise<SubjectMask> {
   signal.throwIfAborted();
   const supportsWorker = typeof Worker !== "undefined" && typeof OffscreenCanvas !== "undefined" && typeof createImageBitmap !== "undefined";
   const result = supportsWorker ? await workerAnalysis(node, signal) : await fallbackAnalysis(node, signal);

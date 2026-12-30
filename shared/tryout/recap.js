@@ -1,9 +1,9 @@
 export const RECAP_SCHEMA = "tryout.recap.v1";
-export const RECAP_ENGINE = "tryout.recap.canvas.v1";
+export const RECAP_ENGINE = "tryout.recap.canvas.v2";
 export const RECAP_STYLES = [
-  { id: "archive", name: "The Archive", description: "Full-bleed photographs, contact sheets and oversized year typography." },
-  { id: "nocturne", name: "After Hours", description: "A dark film journal with split frames and quiet margins." },
-  { id: "postcards", name: "Postcards", description: "Warm paper, floating prints and handwritten dates." },
+  { id: "archive", name: "The Archive", description: "Kinetic photo walls, split screens and full-bleed cinema." },
+  { id: "nocturne", name: "After Hours", description: "Film windows, shifting triptychs and soft light reveals." },
+  { id: "postcards", name: "Postcards", description: "Layered prints, floating photo stacks and warm paper." },
 ];
 
 /** @typedef {{id:string,kind:'image'|'video',width:number,height:number,duration?:number,capturedAt?:string,dateSource?:string,quality?:number,hash?:string,color?:number[],focusX?:number,focusY?:number,personCoverage?:number,labels?:string[],category?:string,selected?:boolean,caption?:string}} RecapAsset */
@@ -89,23 +89,26 @@ export function planRecap(input, options) {
       if (alternate > i) [chosen[i], chosen[alternate]] = [chosen[alternate], chosen[i]];
     }
   }
-  const intro = 1.4, outro = 1.4;
+  const intro = 1.8, outro = 1.8;
   const duration = Math.round(Math.max(Math.min(targetLength, Math.max(6, chosen.length * 2.15 + intro + outro)), chosen.length * .65 + intro + outro) * 1000) / 1000;
   const groups = [];
-  for (let i = 0; i < chosen.length; i++) {
-    const pair = i % 4 === 2 && i + 1 < chosen.length && chosen[i].kind !== "video" && chosen[i + 1].kind !== "video";
-    const items = pair ? [chosen[i], chosen[++i]] : [chosen[i]];
-    groups.push({ items, weight: items.length > 1 ? 1.45 : items[0].kind === "video" ? 1.25 : 1 });
+  const rhythm = [1, 3, 2, 4, 1, 3, 2];
+  for (let i = 0; i < chosen.length;) {
+    const count = chosen[i].kind === "video" ? 1 : rhythm[groups.length % rhythm.length];
+    const items = [chosen[i++]];
+    while (items.length < count && i < chosen.length && chosen[i].kind !== "video") items.push(chosen[i++]);
+    const layout = items.length === 4 ? "mosaic" : items.length === 3 ? (groups.length < 4 ? "triptych" : "stack") : items.length === 2 ? (groups.length < 4 ? "duet" : "split") : items[0].width / items[0].height > 1.25 ? "panorama" : "hero";
+    groups.push({ items, layout, weight: items.length === 4 ? 1.9 : items.length === 3 ? 1.65 : items.length === 2 ? 1.4 : items[0].kind === "video" ? 1.35 : 1 });
   }
   const weight = groups.reduce((sum, group) => sum + group.weight, 0);
   let time = intro;
-  const scenes = [{ id: "opening", kind: "opening", assetIds: chosen.slice(0, 6).map(a => a.id), start: 0, duration: intro, month: "" }];
+  const scenes = [{ id: "opening", kind: "opening", layout: "opening", assetIds: chosen.slice(0, 6).map(a => a.id), start: 0, duration: intro, month: "", transition: "zoom", transitionDuration: .55 }];
   groups.forEach((group, i) => {
     const length = (duration - intro - outro) * group.weight / weight;
-    scenes.push({ id: `moment-${i}`, kind: group.items.length > 1 ? "pair" : "moment", assetIds: group.items.map(a => a.id), start: time, duration: length, month: monthKey(group.items[0]) === "undated" ? "" : monthKey(group.items[0]) });
+    scenes.push({ id: `moment-${i}`, kind: group.items.length > 2 ? "montage" : group.items.length === 2 ? "pair" : "moment", layout: group.layout, assetIds: group.items.map(a => a.id), start: time, duration: length, month: monthKey(group.items[0]) === "undated" ? "" : monthKey(group.items[0]), transition: ["push", "reveal", "zoom", "dissolve"][i % 4], transitionDuration: Math.min(.72, length * .24) });
     time += length;
   });
-  scenes.push({ id: "closing", kind: "closing", assetIds: chosen.slice(-6).map(a => a.id), start: duration - outro, duration: outro, month: "" });
+  scenes.push({ id: "closing", kind: "closing", layout: "closing", assetIds: chosen.slice(-6).map(a => a.id), start: duration - outro, duration: outro, month: "", transition: "dissolve", transitionDuration: 0 });
   return { schema: RECAP_SCHEMA, engine: RECAP_ENGINE, year: options.year, style, title: options.title || "", order, targetLength, duration, fps: 24, width: 1080, height: 1920, assetIds: chosen.map(a => a.id), scenes, excluded, datedCount: chosen.filter(a => a.capturedAt).length, categories: [...new Set(chosen.map(a => a.category))] };
 }
 
@@ -116,3 +119,8 @@ export function recapSceneAt(plan, time) {
   const scene = plan.scenes[index];
   return { scene, index, progress: clamp((stamp - scene.start) / scene.duration), time: stamp };
 }
+
+export function isRecapContentScene(scene) { return Boolean(scene && ["moment", "pair", "montage"].includes(scene.kind)); }
+export function recapLeadIn(plan, index) { const previous = plan.scenes[index - 1]; return previous ? previous.transitionDuration ?? previous.duration * .1 : 0; }
+export function recapSceneElapsed(plan, index, time) { return Math.max(0, time - plan.scenes[index].start + recapLeadIn(plan, index)); }
+export function recapVisualProgress(plan, index, time) { return clamp(recapSceneElapsed(plan, index, time) / (plan.scenes[index].duration + recapLeadIn(plan, index))); }

@@ -6,6 +6,8 @@ import { recapCategory } from "../../../../shared/tryout/recap.js";
 import { releaseMoments, type RecapMoment } from "./model";
 import type { MediaItem } from "../model";
 import { filenameDate, calendarDay } from "./metadata";
+import { decodeRecapPhoto } from "./photo";
+import type { RecapImportFailure } from "./model";
 
 const bounded = (value: number) => Math.max(0, Math.min(1, value));
 async function captureDate(item: MediaItem): Promise<{ capturedAt?: string; dateSource?: string }> {
@@ -30,9 +32,11 @@ export function inspectPixels(pixels: Uint8ClampedArray, width: number, height: 
   const gray = new Float32Array(width * height), color = [0, 0, 0];
   let sum = 0, extremes = 0, edges = 0, focusX = 0, focusY = 0, weight = 0;
   for (let i = 0; i < gray.length; i++) {
-    const value = (pixels[i * 4] * .2126 + pixels[i * 4 + 1] * .7152 + pixels[i * 4 + 2] * .0722) / 255;
+    const alpha = pixels[i * 4 + 3] / 255;
+    const neutral = 229 * (1 - alpha), r = pixels[i * 4] * alpha + neutral, g = pixels[i * 4 + 1] * alpha + neutral, b = pixels[i * 4 + 2] * alpha + neutral;
+    const value = (r * .2126 + g * .7152 + b * .0722) / 255;
     gray[i] = value; sum += value; if (value < .025 || value > .975) extremes++;
-    for (let c = 0; c < 3; c++) color[c] += pixels[i * 4 + c] / gray.length;
+    color[0] += r / gray.length; color[1] += g / gray.length; color[2] += b / gray.length;
   }
   for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) {
     const i = y * width + x, edge = Math.abs(gray[i - 1] - gray[i + 1]) + Math.abs(gray[i - width] - gray[i + width]);
@@ -50,22 +54,28 @@ export function inspectPixels(pixels: Uint8ClampedArray, width: number, height: 
 }
 
 export async function analyzeRecap(items: MediaItem[], ai: boolean, signal: AbortSignal, progress: (done: number, total: number, stage: string) => void) {
-  const moments: RecapMoment[] = [], failures: { name: string; message: string }[] = [];
+  const moments: RecapMoment[] = [], failures: RecapImportFailure[] = [], warnings = new Set<string>();
+  let scenesAvailable = ai, subjectsAvailable = ai;
   try {
     for (let index = 0; index < items.length; index++) {
       signal.throwIfAborted(); const item = items[index];
       progress(index, items.length, "Reading moments");
-      let sources: Awaited<ReturnType<typeof loadSources>>;
-      try { sources = await loadSources([item], signal); }
-      catch (error) { if (signal.aborted) throw error; failures.push({ name: item.file.name, message: error instanceof Error ? error.message : "Couldn't open this file." }); continue; }
+      let decoded: Awaited<ReturnType<typeof decodeRecapPhoto>> | null = null;
+      let sample: HTMLCanvasElement | null = null, thumbnailUrl = "";
       try {
-        const source = sources[0], node = source.node;
+        if (item.kind === "image") decoded = await decodeRecapPhoto(item, signal);
+        else {
+          const sources = await loadSources([item], signal), source = sources[0];
+          decoded = { node: source.node, width: source.width, height: source.height, dispose: () => releaseSources(sources) };
+        }
+        const { node, width, height } = decoded;
         const duration = node instanceof HTMLVideoElement && Number.isFinite(node.duration) ? node.duration : 0;
-        const sample = document.createElement("canvas"), scale = Math.min(1, 512 / Math.max(source.width, source.height));
-        sample.width = Math.max(9, Math.round(source.width * scale)); sample.height = Math.max(8, Math.round(source.height * scale));
+        sample = document.createElement("canvas");
+        const scale = Math.min(1, 640 / Math.max(width, height));
+        sample.width = Math.max(9, Math.round(width * scale)); sample.height = Math.max(8, Math.round(height * scale));
         const ctx = sample.getContext("2d", { willReadFrequently: true })!;
         let best = -1, stamp = 0;
-        const measure = () => { ctx.fillStyle = "#e5e0d8"; ctx.fillRect(0, 0, sample.width, sample.height); ctx.drawImage(node, 0, 0, sample.width, sample.height); return inspectPixels(ctx.getImageData(0, 0, sample.width, sample.height).data, sample.width, sample.height); };
+        const measure = () => { ctx.clearRect(0, 0, sample!.width, sample!.height); ctx.drawImage(node, 0, 0, sample!.width, sample!.height); return inspectPixels(ctx.getImageData(0, 0, sample!.width, sample!.height).data, sample!.width, sample!.height); };
         if (node instanceof HTMLVideoElement && duration > 0) {
           node.pause();
           for (const fraction of [.15, .5, .8]) {
@@ -75,32 +85,57 @@ export async function analyzeRecap(items: MediaItem[], ai: boolean, signal: Abor
           await seekVideoFrame(node, stamp, signal);
         }
         const analysis = measure(); let labels: string[] = [], personCoverage = 0;
-        if (ai) {
+        // Release the original camera decode before loading or running either model.
+        decoded.dispose(); decoded = null;
+        let scenesAnalyzed = false, subjectsAnalyzed = false;
+        if (scenesAvailable || subjectsAvailable) {
           progress(index, items.length, "Finding scenes & subjects");
-          labels = (await classifyMoment(sample, signal)).filter(label => label.score > .025).map(label => label.label);
-          const matte = await detectSubject(node, signal); personCoverage = matte.found ? matte.coverage : 0;
-          if (matte.found) {
-            const mask = matte.canvas.getContext("2d")!.getImageData(0, 0, matte.canvas.width, matte.canvas.height).data;
-            let x = 0, y = 0, count = 0;
-            for (let i = 0; i < mask.length / 4; i++) if (mask[i * 4 + 3] > 180) { x += (i % matte.canvas.width) / matte.canvas.width; y += Math.floor(i / matte.canvas.width) / matte.canvas.height; count++; }
-            if (count) { analysis.focusX = Math.max(.1, Math.min(.9, x / count)); analysis.focusY = Math.max(.1, Math.min(.9, y / count)); }
+          if (scenesAvailable) try {
+            labels = (await classifyMoment(sample, signal)).filter(label => label.score > .025).map(label => label.label); scenesAnalyzed = true;
+          } catch (error) {
+            if (signal.aborted) throw error;
+            scenesAvailable = false; stopRecapClassifier(); warnings.add("Scene AI was unavailable. Those moments use measured image detail.");
           }
-          matte.canvas.width = matte.canvas.height = 0;
+          if (subjectsAvailable) try {
+            const matte = await detectSubject(sample, signal); subjectsAnalyzed = true; personCoverage = matte.found ? matte.coverage : 0;
+            try {
+              if (matte.found) {
+                const mask = matte.canvas.getContext("2d")!.getImageData(0, 0, matte.canvas.width, matte.canvas.height).data;
+                let x = 0, y = 0, count = 0;
+                const rows = new Uint32Array(matte.canvas.height);
+                for (let i = 0; i < mask.length / 4; i++) if (mask[i * 4 + 3] > 180) { const row = Math.floor(i / matte.canvas.width); x += (i % matte.canvas.width) / matte.canvas.width; y += row / matte.canvas.height; rows[row]++; count++; }
+                if (count) {
+                  let mass = 0, top = 0; for (; top < rows.length - 1; top++) { mass += rows[top]; if (mass >= count * .06) break; }
+                  const upperSubject = top / matte.canvas.height;
+                  analysis.focusX = Math.max(.1, Math.min(.9, x / count));
+                  analysis.focusY = Math.max(.08, Math.min(.85, upperSubject + (y / count - upperSubject) * .28));
+                }
+              }
+            } finally { matte.canvas.width = matte.canvas.height = 0; }
+          } catch (error) {
+            if (signal.aborted) throw error;
+            subjectsAvailable = false; stopSubjectEngine(); warnings.add("Subject AI was unavailable. You can still adjust every frame.");
+          }
         }
-        ctx.clearRect(0, 0, sample.width, sample.height); ctx.drawImage(node, 0, 0, sample.width, sample.height);
-        const blob = await new Promise<Blob>((resolve, reject) => sample.toBlob(value => value ? resolve(value) : reject(new Error("Couldn't prepare this moment.")), "image/png"));
+        const blob = await new Promise<Blob>((resolve, reject) => sample!.toBlob(value => value ? resolve(value) : reject(new Error("Couldn't prepare this moment.")), "image/png"));
         signal.throwIfAborted();
-        const thumbnailUrl = URL.createObjectURL(blob), thumbnail = new Image(); thumbnail.src = thumbnailUrl;
-        try { await thumbnail.decode(); } catch (error) { URL.revokeObjectURL(thumbnailUrl); throw error; }
+        thumbnailUrl = URL.createObjectURL(blob);
+        const thumbnail = new Image(); thumbnail.src = thumbnailUrl; await thumbnail.decode();
         const date = await captureDate(item);
-        if (signal.aborted) { URL.revokeObjectURL(thumbnailUrl); thumbnail.src = ""; signal.throwIfAborted(); }
-        moments.push({ item, thumbnail, thumbnailUrl, clipStart: Math.max(0, stamp - .6), duration, caption: "", ai, descriptor: { id: item.id, kind: item.kind, width: source.width, height: source.height, duration, ...analysis, ...date, personCoverage, labels, category: recapCategory(labels, personCoverage) } });
-        sample.width = sample.height = 0;
+        signal.throwIfAborted();
+        moments.push({ item, thumbnail, thumbnailUrl, clipStart: Math.max(0, stamp - .6), duration, caption: "", ai: scenesAnalyzed && subjectsAnalyzed, descriptor: { id: item.id, kind: item.kind, width, height, duration, ...analysis, ...date, personCoverage, labels, category: recapCategory(labels, personCoverage) } });
+        thumbnailUrl = "";
+      } catch (error) {
+        if (signal.aborted) throw error;
+        failures.push({ id: item.id, name: item.file.name, message: error instanceof Error ? error.message : "Couldn't read this file. Retry or choose a JPEG/PNG copy." });
+      } finally {
+        decoded?.dispose(); if (sample) sample.width = sample.height = 0;
+        if (thumbnailUrl) URL.revokeObjectURL(thumbnailUrl);
         progress(index + 1, items.length, "Organizing the edit");
-        await new Promise(resolve => setTimeout(resolve, 0));
-      } finally { releaseSources(sources); }
+      }
+      await new Promise(resolve => setTimeout(resolve, 0));
     }
-    return { moments, failures };
+    return { moments, failures, warnings: [...warnings] };
   } catch (error) { releaseMoments(moments); throw error; }
   finally { stopRecapClassifier(); stopSubjectEngine(); }
 }
