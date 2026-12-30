@@ -147,7 +147,7 @@ function listPublicContent(kind, limit) {
   return query.lean();
 }
 
-const STATIC_PAGES = ["/tryout/", "/", "/about/", "/feed/", "/portfolio/", "/contact/", "/blog",
+const STATIC_PAGES = ["/tryout/", "/tryout/recap/", "/", "/about/", "/feed/", "/portfolio/", "/contact/", "/blog",
   "/techy-pos/", "/mitas-kitchen/", "/golden-deals/", "/webwithfreelancer/", "/project-ida/", "/trace/", "/privacy/", "/terms/"];
 
 app.get(["/sitemap.xml", "/api/sitemap.xml"], async (_req, res) => {
@@ -1334,6 +1334,9 @@ app.get("*", async (req, res, next) => {
     } else if (pathClean === "/tryout") {
       title = "Tryout — Photo and video layouts";
       desc = "Arrange your photos and videos into post and story layouts, add effects, and download them in your browser.";
+    } else if (pathClean === "/tryout/recap") {
+      title = "Year Recap — Tryout";
+      desc = "Create an editable year recap from your own photos and videos, export in 4K, and share your video. Analysis runs on your device.";
     } else if (pathClean === "/terms") {
       title = "Terms of Service — Sujan Gautam";
       desc = "Terms of Service for sujan1919.com.np. Read the terms, conditions, and usage policies of this website.";
@@ -1342,7 +1345,7 @@ app.get("*", async (req, res, next) => {
     }
 
     if (!requested) {
-      body = pathClean === "/tryout" ? renderListing("Tryout", [], "Create photo and video layouts in your browser.") : await renderPublicListing(pathClean);
+      body = ["/tryout", "/tryout/recap"].includes(pathClean) ? renderListing(pathClean === "/tryout" ? "Tryout" : "Year Recap", [], pathClean === "/tryout" ? "Create photo and video layouts in your browser." : "Create an editable recap from your own moments, export in 4K, and share your video.") : await renderPublicListing(pathClean);
       const normalized = STATIC_PAGES.find((page) => page.replace(/\/$/, "") === pathClean);
       if (normalized) canonicalUrl = SITE + normalized;
       else if (!pathClean.startsWith("/admin")) {

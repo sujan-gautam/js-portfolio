@@ -39,3 +39,16 @@ Caveat font, packaged by @fontsource/caveat 5.2.8
 Copyright 2014 The Caveat Project Authors.
 https://github.com/googlefonts/caveat
 Distributed under the SIL Open Font License 1.1. See CAVEAT-OFL.txt.
+
+Year Recap scene classifier: ResNet-18 (Apache License 2.0)
+Base model: https://huggingface.co/microsoft/resnet-18
+Quantized ONNX conversion: https://huggingface.co/Xenova/resnet-18
+Pinned revision: 549a3007ab1a7a2a4d3af94c287ebbb27f8f65c5
+Unmodified model_quantized.onnx SHA-256:
+d0e940707b362ca39ff0597cacac534daf40871f17b19c01c5bf2c314c2635b0
+See LICENSE.txt. Scene labels are model predictions, not generated captions.
+
+exifr 7.1.3 (MIT)
+Copyright (c) 2020 Mike Kovařík, Mutiny.cz
+https://github.com/MikeKovarik/exifr
+See EXIFR-LICENSE.txt.
