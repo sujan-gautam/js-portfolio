@@ -17,6 +17,10 @@
 .recap-year-art i:last-child { right: -13px; bottom: -14px; transform: rotate(8deg); background: #3c3c32; }
 .recap-pending { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: center; gap: 7px; padding: 9px; color: #a8aa9f; font-size: 11px; }
 .recap-plan-error { font-size: 12px; color: #ccc6b4; padding: 10px; text-align: center; }
+.recap-file-issues { display: grid; gap: 12px; }
+.recap-file-issues > div { padding: 12px 0; border-bottom: 1px solid #ffffff18; }
+.recap-file-issues strong { display: block; overflow-wrap: anywhere; font-size: 12px; font-weight: 500; }
+.recap-file-issues p { color: #a5a79d; font-size: 11px; line-height: 1.6; margin: 7px 0; }
 .recap-tray { flex: none; }
 .recap-moment { flex: none; position: relative; width: 76px; height: 100px; opacity: .45; }
 .recap-moment[data-chosen=true] { opacity: 1; }

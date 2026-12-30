@@ -1,6 +1,6 @@
 import { loadSources, releaseSources, type Source } from "../renderer";
 import { seekVideoFrame } from "../scene";
-import { recapSceneAt } from "../../../../shared/tryout/recap.js";
+import { recapSceneAt, isRecapContentScene, recapSceneElapsed } from "../../../../shared/tryout/recap.js";
 import { recapRequiredIds, renderRecapFrame, releaseRecapRenderer, type RecapVisual } from "./render";
 import { recapSize, type RecapMoment, type RecapPlan, type RecapSettings } from "./model";
 
@@ -11,7 +11,7 @@ export class RecapSourcePool {
   private release(entry: Cached) { if (entry.source) releaseSources([entry.source]); entry.bitmap?.close(); if (entry.canvas) entry.canvas.width = entry.canvas.height = 0; }
   async prepare(plan: RecapPlan, time: number, signal: AbortSignal) {
     const ids = recapRequiredIds(plan, time), { scene, index } = recapSceneAt(plan, time);
-    const fullFrames = new Set([scene, plan.scenes[index + 1]].filter(value => value && ["moment", "pair"].includes(value.kind)).flatMap(value => value.assetIds));
+    const fullFrames = new Set([scene, plan.scenes[index + 1]].filter(isRecapContentScene).flatMap(value => value.assetIds));
     for (const [id, entry] of this.entries) if (!ids.includes(id)) { this.release(entry); this.entries.delete(id); }
     for (const id of ids) {
       signal.throwIfAborted();
@@ -52,8 +52,9 @@ export class RecapSourcePool {
     for (const [id, entry] of this.entries) if (entry.source?.node instanceof HTMLVideoElement) {
       const moment = this.moments.get(id)!, video = entry.source.node;
       video.pause();
-      const active = scene.assetIds.includes(id) ? scene : plan.scenes[index + 1];
-      const elapsed = active && ["moment", "pair"].includes(active.kind) ? Math.max(0, time - active.start) : 0;
+      const activeIndex = isRecapContentScene(scene) && scene.assetIds.includes(id) ? index : index + 1;
+      const active = plan.scenes[activeIndex];
+      const elapsed = isRecapContentScene(active) ? recapSceneElapsed(plan, activeIndex, time) : 0;
       const duration = Number.isFinite(video.duration) ? video.duration : moment.duration;
       const start = Math.max(0, Math.min(moment.clipStart, duration - .05)), remaining = Math.max(.05, duration - start - .03);
       await seekVideoFrame(video, Math.min(Math.max(0, duration - .03), start + elapsed % remaining), signal);
@@ -141,7 +142,7 @@ export async function exportRecap(plan: RecapPlan, list: RecapMoment[], settings
     await document.fonts.ready; signal.throwIfAborted();
     if (coverTime !== undefined) {
       await pool.prepare(plan, coverTime, signal); await pool.seek(plan, coverTime, signal);
-      renderRecapFrame(canvas, plan, moments, pool.visuals(), coverTime, false);
+      renderRecapFrame(canvas, plan, moments, pool.visuals(), coverTime, settings.motion);
       const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(value => value ? resolve(value) : reject(new Error("Couldn't create the cover.")), "image/png"));
       return { blob, filename: `tryout-${plan.year}-cover-${settings.resolution}.png` };
     }

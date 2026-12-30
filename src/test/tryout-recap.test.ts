@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { planRecap, recapSceneAt, hashDistance, recapCategory, RECAP_STYLES } from "../../shared/tryout/recap.js";
+import { planRecap, recapSceneAt, hashDistance, recapCategory, RECAP_STYLES, isRecapContentScene, recapVisualProgress, recapLeadIn } from "../../shared/tryout/recap.js";
 import { recapSize, type RecapDescriptor } from "@/lib/tryout/recap/model";
-import { filenameDate, calendarDay } from "@/lib/tryout/recap/metadata";
+import { filenameDate, calendarDay, photoDimensions } from "@/lib/tryout/recap/metadata";
 
 const asset = (id: string, changes: Partial<RecapDescriptor> = {}): RecapDescriptor => ({ id, kind: "image" as const, width: 1600, height: 2400, quality: .7, ...changes });
 const options = { year: 2026, targetLength: 30 };
@@ -11,7 +11,7 @@ describe("Year recap planning", () => {
     const original = JSON.stringify(assets), plan = planRecap(assets, options);
     expect(planRecap(assets, options)).toEqual(plan); expect(JSON.stringify(assets)).toBe(original);
     expect(plan.assetIds).toHaveLength(8);
-    const represented = new Set(plan.scenes.filter(scene => ["moment", "pair"].includes(scene.kind)).flatMap(scene => scene.assetIds));
+    const represented = new Set(plan.scenes.filter(isRecapContentScene).flatMap(scene => scene.assetIds));
     expect(represented).toEqual(new Set(plan.assetIds));
     expect(plan.scenes[0].start).toBe(0);
     for (let i = 1; i < plan.scenes.length; i++) expect(plan.scenes[i].start).toBeCloseTo(plan.scenes[i - 1].start + plan.scenes[i - 1].duration, 8);
@@ -53,5 +53,26 @@ describe("Year recap planning", () => {
     expect(filenameDate("IMG_20260214_120500.jpg")).toBe("2026-02-14T12:00:00.000Z");
     expect(filenameDate("IMG_20260230.jpg")).toBeUndefined(); expect(filenameDate("IMG_1234.jpg")).toBeUndefined();
     expect(calendarDay(new Date(2026, 0, 1, 0, 15), true)).toBe("2026-01-01T12:00:00.000Z");
+  });
+  it("edits 16 photographs into varied multi-photo scenes and continuous transition motion", () => {
+    const plan = planRecap(Array.from({ length: 16 }, (_, i) => asset(`photo-${i}`, { selected: true })), options);
+    const content = plan.scenes.filter(isRecapContentScene);
+    expect(new Set(content.map(scene => scene.layout))).toEqual(new Set(["hero", "triptych", "duet", "mosaic", "stack", "split"]));
+    expect(content.filter(scene => scene.assetIds.length > 1).length).toBeGreaterThan(content.length / 2);
+    expect(content.flatMap(scene => scene.assetIds)).toEqual(plan.assetIds);
+    expect(new Set(content.map(scene => scene.transition)).size).toBe(4);
+    for (let i = 1; i < plan.scenes.length; i++) {
+      const scene = plan.scenes[i], lead = recapLeadIn(plan, i);
+      expect(recapVisualProgress(plan, i, scene.start - lead)).toBeCloseTo(0);
+      expect(recapVisualProgress(plan, i, scene.start - .000001)).toBeCloseTo(recapVisualProgress(plan, i, scene.start), 5);
+      expect(recapVisualProgress(plan, i, scene.start)).toBeGreaterThan(0);
+    }
+  });
+  it("reads high resolution JPEG/PNG headers and handles incomplete files", () => {
+    const jpeg = new Uint8Array([255, 216, 255, 224, 0, 4, 0, 0, 255, 192, 0, 17, 8, 35, 40, 46, 224, 3, 0]);
+    expect(photoDimensions(jpeg)).toEqual({ width: 12000, height: 9000 });
+    const png = new Uint8Array(24); png.set([137, 80, 78, 71]); const view = new DataView(png.buffer); view.setUint32(16, 6000); view.setUint32(20, 8000);
+    expect(photoDimensions(png)).toEqual({ width: 6000, height: 8000 });
+    expect(photoDimensions(jpeg.slice(0, 7))).toBeNull(); expect(photoDimensions(new Uint8Array())).toBeNull();
   });
 });

@@ -13,6 +13,7 @@ test("Year Recap API authenticates metadata plans and advertises actual output s
   try {
     const capabilities = await (await fetch(`${base}/capabilities`)).json();
     assert.equal(capabilities.recap.schema, "tryout.recap.v1"); assert.equal(capabilities.recap.hostedRendering, false);
+    assert.equal(capabilities.recap.engine, "tryout.recap.canvas.v2");
     assert.deepEqual(capabilities.recap.outputSizes, [{ width: 1080, height: 1920 }, { width: 2160, height: 3840 }]);
     assert.equal((await post(body, "invalid")).status, 401);
     const response = await post(body); assert.equal(response.status, 200);
